@@ -5,6 +5,7 @@
 !styles.css
 !app.js
 !today.js
+!projects.js
 !calendar_db.py
 !manifest.webmanifest
 !sw.js

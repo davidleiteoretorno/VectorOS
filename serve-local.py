@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import calendar_db
 
 ROOT = Path(__file__).resolve().parent
-ALLOWED = {'index.html', 'styles.css', 'app.js', 'today.js', 'offline-queue.js', 'manifest.webmanifest', 'sw.js', 'calendar-icon.png', 'calendar-icon-large.png'}
+ALLOWED = {'index.html', 'styles.css', 'app.js', 'today.js', 'projects.js', 'offline-queue.js', 'manifest.webmanifest', 'sw.js', 'calendar-icon.png', 'calendar-icon-large.png'}
 LOCAL_PORT = int(os.environ.get('CALENDAR_LOCAL_PORT', '8765'))
 LOCAL_HOSTS = {f'127.0.0.1:{LOCAL_PORT}', f'localhost:{LOCAL_PORT}'}
 

@@ -13,7 +13,7 @@ DATA = Path(os.environ.get('CALENDAR_DATA', 'data'))
 LIMIT = 5 * 1024 * 1024
 KEYS = set('weekly_planner_data weekly_planner_history calendar_events '
            'weekly_planner_schedules weekly_planner_week_start weekly_planner_week_order '
-           'calendar_november_2026_tasks_imported weekly_planner_october_2026_imported life_today'.split())
+           'calendar_november_2026_tasks_imported weekly_planner_october_2026_imported life_today life_projects'.split())
 
 
 def load_snapshot(raw):
@@ -26,7 +26,7 @@ def load_snapshot(raw):
     if not isinstance(storage, dict) or any(key not in KEYS or not isinstance(value, str) for key, value in storage.items()):
         raise ValueError('Campos de backup inválidos.')
     shapes = {'calendar_events': list, 'weekly_planner_data': list,
-              'weekly_planner_schedules': dict, 'weekly_planner_history': dict, 'life_today': dict}
+              'weekly_planner_schedules': dict, 'weekly_planner_history': dict, 'life_today': dict, 'life_projects': dict}
     for key, shape in shapes.items():
         if key in storage and not isinstance(json.loads(storage[key]), shape):
             raise ValueError(f'Formato inválido para {key}.')
@@ -119,7 +119,7 @@ def validate_item_operation(operation):
             value = item.get(key, '' if key == 'dueDate' else None)
             if not isinstance(value, str) or value and date.fromisoformat(value).isoformat() != value:
                 raise ValueError('Data inválida.')
-        for key in ('time', 'endTime', 'departureTime', 'category', 'notes', 'area', 'confirmation'):
+        for key in ('time', 'endTime', 'departureTime', 'category', 'notes', 'area', 'confirmation', 'projectId'):
             if key in item and item[key] is not None and not isinstance(item[key], str):
                 raise ValueError('Campo de item inválido.')
         for key in ('done', 'archived'):

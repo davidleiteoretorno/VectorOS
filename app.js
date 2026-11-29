@@ -38,14 +38,20 @@
     let currentWeekStart = getWeekStart(today);
     let currentWeekStartKey = toDateKey(currentWeekStart);
     let highlightedWeeklyDateKey = toDateKey(today);
-    let monthlyDateWasSelected = false;
     let selectedMonth = new Date(today.getFullYear(), today.getMonth(), 1, 12);
     let selectedYear = today.getFullYear();
-    let eventsCalendarYear = today.getFullYear();
-    let macroViewMode = "month";
+    let calendarMode = 'agenda';
+    let calendarRange = 'month';
     let selectedDateKey = toDateKey(today);
     let periodStart = new Date(today.getFullYear(), today.getMonth(), 1, 12);
     let periodEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0, 12);
+
+    function selectCalendarDay(dateKey) {
+      const date = fromDateKey(dateKey);
+      selectedDateKey = dateKey;
+      selectedMonth = new Date(date.getFullYear(), date.getMonth(), 1, 12);
+      selectedYear = date.getFullYear();
+    }
     let legacyWeekData = JSON.parse(localStorage.getItem('weekly_planner_data')) || initialWeekData;
     let productivityHistory = JSON.parse(localStorage.getItem('weekly_planner_history')) || {};
     let calendarEvents = JSON.parse(localStorage.getItem('calendar_events')) || [];
@@ -159,11 +165,9 @@
         return;
       }
 
-      const previousToday = today;
       const previousWeekStart = currentWeekStart;
       const previousWeekStartKey = currentWeekStartKey;
-      const wasShowingCurrentMonth = selectedMonth.getFullYear() === previousToday.getFullYear()
-        && selectedMonth.getMonth() === previousToday.getMonth();
+      const wasShowingToday = selectedDateKey === toDateKey(today);
       const nextWeekStart = getWeekStart(currentDate);
       const nextWeekStartKey = toDateKey(nextWeekStart);
 
@@ -179,11 +183,11 @@
       }
 
       today = currentDate;
-      if (wasShowingCurrentMonth && selectedMonth.getMonth() !== today.getMonth()) {
-        selectedMonth = new Date(today.getFullYear(), today.getMonth(), 1, 12);
+      if (wasShowingToday && calendarRange !== 'period') {
+        selectCalendarDay(toDateKey(today));
       }
       renderWeeklyGrid();
-      renderMacro();
+      renderCalendar();
     }
 
     setInterval(refreshCalendarDate, 60 * 1000);
@@ -208,7 +212,7 @@
         const date = addDays(selectedWeekStart, index);
         const weekday = date.toLocaleDateString('pt-BR', {weekday: 'short'}).replace('.', '');
         const isToday = toDateKey(date) === toDateKey(today);
-        return `<button type="button" data-weekly-jump="${index}" aria-label="${escapeHtml(day.day)}, ${formatWeekDate(date)}" ${isToday ? 'aria-current="date"' : ''}><small>${weekday}</small><strong>${date.getDate()}</strong></button>`;
+        return `<button type="button" data-weekly-jump="${index}" aria-label="${escapeHtml(day.day)}, ${formatWeekDate(date)}" aria-pressed="${toDateKey(date) === highlightedWeeklyDateKey}" ${isToday ? 'aria-current="date"' : ''}><small>${weekday}</small><strong>${date.getDate()}</strong></button>`;
       }).join('');
       weekData.forEach((dayObj, dayIdx) => {
         const card = document.createElement('div');
@@ -389,87 +393,116 @@
 
     document.getElementById('weekly-day-links').addEventListener('click', event => {
       const button = event.target.closest('[data-weekly-jump]');
-      if (button) document.getElementById(`weekly-day-${button.dataset.weeklyJump}`).focus();
+      if (!button) return;
+      highlightedWeeklyDateKey = toDateKey(addDays(selectedWeekStart, Number(button.dataset.weeklyJump)));
+      document.querySelectorAll('[data-weekly-jump]').forEach(link => {
+        link.setAttribute('aria-pressed', String(link === button));
+      });
+      document.querySelectorAll('#weekly-grid .day-card').forEach(card => {
+        card.classList.toggle('is-selected-date', card.id === `weekly-day-${button.dataset.weeklyJump}`);
+      });
+      document.getElementById(`weekly-day-${button.dataset.weeklyJump}`).focus();
     });
 
-    let eventsMode = 'month';
-    let eventsMonth = today.getMonth();
+    const monthPreviewLimit = 2;
+    const eventsDayDialog = document.getElementById('events-day-dialog');
 
-    function renderEventsCalendar() {
-      const monthly = eventsMode === 'month';
+    function renderEventCard(item) {
+      const category = Object.hasOwn(EVENT_CATEGORIES, item.category) ? item.category : 'other';
+      const kindLabel = item.kind === 'task' ? (item.done ? 'Tarefa concluída' : 'Tarefa')
+        : item.kind === 'appointment' ? 'Compromisso' : EVENT_CATEGORIES[category];
+      return `
+        <button class="event-card event-category-${category}${item.done ? ' is-completed' : ''}" type="button" data-event-id="${escapeHtml(item.id)}" title="${escapeHtml(item.title)}">
+          ${item.time ? `<time>${escapeHtml(item.time)}</time>` : ''}
+          <small class="event-card-kind">${kindLabel}</small>
+          <span>${escapeHtml(item.title)}</span>
+        </button>`;
+    }
+
+    function sortCalendarDayItems(items) {
+      return items.sort((a, b) => (a.time || '').localeCompare(b.time || '') || a.title.localeCompare(b.title));
+    }
+
+    function renderEventsDayItems(dateKey) {
+      const items = sortCalendarDayItems(calendarEvents.filter(item => !item.archived && item.date === dateKey));
+      eventsDayDialog.querySelector('.events-day-items').innerHTML = items.length
+        ? items.map(renderEventCard).join('')
+        : '<p class="day-details-empty">Não há tarefas, compromissos ou eventos nesta data.</p>';
+    }
+
+    function openEventsDayDetails(dateKey, itemId) {
+      eventsDayDialog.querySelector('h2').textContent = fromDateKey(dateKey).toLocaleDateString('pt-BR', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+      });
+      renderEventsDayItems(dateKey);
+      eventsDayDialog.querySelector('[data-add-day-event]').dataset.addDayEvent = dateKey;
+      eventsDayDialog.showModal();
+      if (itemId) eventsDayDialog.querySelector(`[data-event-id="${CSS.escape(itemId)}"]`)?.focus();
+    }
+
+    function renderEventsCalendar(rangeStart, rangeEnd) {
+      const timeline = calendarRange === 'year';
+      const period = calendarRange === 'period';
       const calendar = document.getElementById('events-calendar');
       const scroll = document.getElementById('events-calendar-scroll');
-      scroll.classList.toggle('events-month-view', monthly);
-      document.getElementById('events-month-controls').hidden = !monthly;
-      document.getElementById('events-year-controls').hidden = monthly;
-      document.getElementById('events-month-label').textContent = new Date(eventsCalendarYear, eventsMonth, 1)
-        .toLocaleDateString('pt-BR', {month: 'long', year: 'numeric'});
-      document.getElementById('events-year-label').textContent = String(eventsCalendarYear);
-      const months = monthly ? [eventsMonth] : Array.from({length: 12}, (_, index) => index);
-      calendar.innerHTML = months.map(monthIndex => {
-        const monthStart = new Date(eventsCalendarYear, monthIndex, 1, 12);
-        const monthKey = `${eventsCalendarYear}-${String(monthIndex + 1).padStart(2, "0")}`;
-        const daysInMonth = new Date(eventsCalendarYear, monthIndex + 1, 0).getDate();
-        const monthEvents = calendarEvents.filter(item => !item.archived && item.date.startsWith(monthKey));
-        const days = Array.from({ length: monthly ? daysInMonth : 31 }, (_, dayIndex) => {
+      scroll.classList.toggle('events-month-view', !timeline);
+      scroll.classList.toggle('events-period-view', period);
+      if (!timeline) calendar.style.paddingBottom = '';
+      const startKey = toDateKey(rangeStart);
+      const endKey = toDateKey(rangeEnd);
+      const itemsByDate = new Map();
+      for (const item of calendarEvents) {
+        if (item.archived || !item.date || item.date < startKey || item.date > endKey) continue;
+        if (!itemsByDate.has(item.date)) itemsByDate.set(item.date, []);
+        itemsByDate.get(item.date).push(item);
+      }
+      calendar.innerHTML = getCalendarMonths(rangeStart, rangeEnd).map(monthStart => {
+        const year = monthStart.getFullYear();
+        const monthIndex = monthStart.getMonth();
+        const monthKey = toDateKey(monthStart).slice(0, 7);
+        const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+        const days = Array.from({ length: timeline ? 31 : daysInMonth }, (_, dayIndex) => {
           const day = dayIndex + 1;
-          if (day > daysInMonth) {
+          const date = new Date(year, monthIndex, day, 12);
+          const dateKey = toDateKey(date);
+          if (day > daysInMonth || dateKey < startKey || dateKey > endKey) {
             return `<div class="events-day events-day-empty" aria-hidden="true"></div>`;
           }
 
-          const date = new Date(eventsCalendarYear, monthIndex, day, 12);
-          const dateKey = toDateKey(date);
           const isToday = dateKey === toDateKey(today);
-          const dayEvents = monthEvents
-            .filter(item => item.date === dateKey)
-            .sort((a, b) => (a.time || "").localeCompare(b.time || "") || a.title.localeCompare(b.title));
+          const isSelected = dateKey === selectedDateKey;
+          const dayEvents = sortCalendarDayItems(itemsByDate.get(dateKey) || []);
           const weekday = date.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "");
-          const eventCards = dayEvents.map(item => {
-            const category = Object.prototype.hasOwnProperty.call(EVENT_CATEGORIES, item.category)
-              ? item.category
-              : "other";
-            const kindLabel = item.kind === "task"
-              ? (item.done ? "Tarefa concluída" : "Tarefa")
-              : item.kind === "appointment"
-                ? "Compromisso"
-                : EVENT_CATEGORIES[category];
-            return `
-              <button class="event-card event-category-${category}${item.done ? " is-completed" : ""}" type="button" data-event-id="${escapeHtml(item.id)}" title="${escapeHtml(item.notes || item.title)}">
-                ${item.time ? `<time>${escapeHtml(item.time)}</time>` : ""}
-                <small class="event-card-kind">${kindLabel}</small>
-                <span>${escapeHtml(item.title)}</span>
-              </button>
-            `;
-          }).join("");
+          const dateLabel = date.toLocaleDateString('pt-BR');
+          const remaining = dayEvents.length - monthPreviewLimit;
+          const itemCount = dayEvents.length === 1 ? '1 item' : `${dayEvents.length} itens`;
+          const eventCards = (timeline ? dayEvents : dayEvents.slice(0, monthPreviewLimit)).map(renderEventCard).join('');
 
           return `
-            <div class="events-day${isToday ? " is-today" : ""}" data-event-date="${dateKey}">
-              <button class="events-day-add" type="button" aria-label="Adicionar evento em ${date.toLocaleDateString("pt-BR")}" ${isToday ? 'aria-current="date"' : ''}>
+            <div class="events-day${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}" data-event-date="${dateKey}">
+              <button class="events-day-add" type="button" data-open-events-day aria-haspopup="dialog" aria-label="Ver detalhes de ${dateLabel}, ${itemCount}${isSelected ? ', dia selecionado' : ''}" data-date-label="${dateLabel}, ${itemCount}" ${isToday ? 'aria-current="date"' : ''}>
                 <span class="events-day-weekday">${weekday}</span>
                 <span class="events-day-number">${day}</span>
-                <span class="events-day-add-icon" aria-hidden="true">+</span>
               </button>
-              <div class="events-day-items">${eventCards}</div>
+              <div class="events-day-items">${eventCards}${!timeline && remaining > 0
+                ? `<button class="events-day-more" type="button" data-open-events-day aria-haspopup="dialog" aria-label="Ver mais ${remaining} ${remaining === 1 ? 'item' : 'itens'} de ${dateLabel}">+${remaining}<span> mais</span></button>` : ''}</div>
             </div>
           `;
         }).join("");
 
         return `
-          <section class="events-month-row" data-events-month="${monthIndex}" aria-label="${monthStart.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}">
-            <h3 class="events-month-name">${monthStart.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "")}</h3>
-            <div class="events-month-days">${monthly ? '<div class="events-day events-day-empty month-offset" aria-hidden="true"></div>'.repeat(monthStart.getDay()) : ''}${days}</div>
+          <section class="events-month-row" data-events-month="${monthKey}" aria-label="${monthStart.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}">
+            <h3 class="events-month-name">${monthStart.toLocaleDateString('pt-BR', period ? { month: 'long', year: 'numeric' } : { month: 'short' }).replace('.', '')}</h3>
+            ${!timeline ? `<div class="events-month-weekdays" aria-hidden="true">${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(day => `<span>${day}</span>`).join('')}</div>` : ''}
+            <div class="events-month-days">${!timeline ? '<div class="events-day events-day-empty month-offset" aria-hidden="true"></div>'.repeat(monthStart.getDay()) : ''}${days}</div>
           </section>
         `;
       }).join("");
     }
 
-    function positionEventsCalendarAtCurrentMonth() {
-      if (eventsMode === 'month') {
-        document.getElementById('events-calendar').style.paddingBottom = '';
-        return;
-      }
-      const monthIndex = eventsCalendarYear === today.getFullYear() ? today.getMonth() : 0;
-      const month = document.querySelector(`[data-events-month="${monthIndex}"]`);
+    function positionEventsCalendarAtSelectedMonth() {
+      if (calendarRange !== 'year') return;
+      const month = document.querySelector(`[data-events-month="${CSS.escape(selectedDateKey.slice(0, 7))}"]`);
       if (!month) {
         return;
       }
@@ -526,25 +559,35 @@
         throw error;
       }
       if (recordLocalChange) window.calendarItemQueue?.capture(calendarEvents);
-      renderEventsCalendar();
       renderWeeklyGrid();
-      renderMacro();
+      renderCalendar();
       if (window.renderToday) window.renderToday();
+      window.lifeProjects?.renderIfVisible();
     }
 
     function getVisibleDateRange() {
-      if (macroViewMode === "year") {
+      if (calendarRange === "year") {
         return [
           new Date(selectedYear, 0, 1, 12),
           new Date(selectedYear, 11, 31, 12)
         ];
       }
-      if (macroViewMode === "period") {
+      if (calendarRange === "period") {
         return [periodStart, periodEnd];
       }
 
       const start = new Date(selectedMonth.getFullYear(), selectedMonth.getMonth(), 1, 12);
       return [start, new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + 1, 0, 12)];
+    }
+
+    function getCalendarMonths(rangeStart, rangeEnd) {
+      const months = [];
+      let month = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), 1, 12);
+      while (month <= rangeEnd) {
+        months.push(month);
+        month = new Date(month.getFullYear(), month.getMonth() + 1, 1, 12);
+      }
+      return months;
     }
 
     function renderCalendarMonth(year, month, compact = false, rangeStart = null, rangeEnd = null) {
@@ -771,28 +814,37 @@
       dayPreviewTimer = window.setTimeout(() => showDayPreview(dateKey, anchor), delay);
     }
 
-    function renderMacro() {
+    function renderCalendar(positionAgenda = false) {
       hideDayPreview();
-      const stats = getProductivityStats();
-      document.getElementById('streak-count').textContent = `${formatDayCount(stats.currentStreak)} de sequência atual`;
-
-      document.querySelectorAll('[data-macro-mode]').forEach(button => {
-        const isActive = button.dataset.macroMode === macroViewMode;
+      const agenda = calendarMode === 'agenda';
+      document.getElementById('calendar-agenda').hidden = !agenda;
+      document.getElementById('macro-view').hidden = agenda;
+      document.getElementById('add-calendar-event').hidden = !agenda;
+      document.querySelectorAll('[data-calendar-mode], [data-calendar-range]').forEach(button => {
+        const isActive = button.dataset.calendarMode === calendarMode || button.dataset.calendarRange === calendarRange;
         button.classList.toggle('active', isActive);
         button.setAttribute('aria-pressed', String(isActive));
       });
-      document.getElementById('month-controls').hidden = macroViewMode !== "month";
-      document.getElementById('year-controls').hidden = macroViewMode !== "year";
-      document.getElementById('period-controls').hidden = macroViewMode !== "period";
+      document.getElementById('month-controls').hidden = calendarRange !== 'month';
+      document.getElementById('year-controls').hidden = calendarRange !== 'year';
+      document.getElementById('period-controls').hidden = calendarRange !== 'period';
       document.getElementById('month-label').textContent = selectedMonth.toLocaleDateString("pt-BR", {
         month: "long",
         year: "numeric"
       });
       document.getElementById('year-label').textContent = String(selectedYear);
-      document.getElementById('period-start').value = toDateKey(periodStart);
-      document.getElementById('period-end').value = toDateKey(periodEnd);
-
       const [rangeStart, rangeEnd] = getVisibleDateRange();
+      if (agenda) {
+        renderEventsCalendar(rangeStart, rangeEnd);
+        if (positionAgenda) positionEventsCalendarAtSelectedMonth();
+      } else {
+        renderProductivity(rangeStart, rangeEnd);
+      }
+    }
+
+    function renderProductivity(rangeStart, rangeEnd) {
+      const stats = getProductivityStats();
+      document.getElementById('streak-count').textContent = `${formatDayCount(stats.currentStreak)} de sequência atual`;
       const counts = { v: 0, r: 0, x: 0 };
       let rangeDayCount = 0;
       for (let date = new Date(rangeStart); date <= rangeEnd; date = addDays(date, 1)) {
@@ -808,7 +860,7 @@
             maximumFractionDigits: 2
           }).format((counts.v / rangeDayCount) * 100)
         : "0,00";
-      const rangeLabel = macroViewMode === "month" ? "no mês" : macroViewMode === "year" ? "no ano" : "no período";
+      const rangeLabel = calendarRange === 'month' ? 'no mês' : calendarRange === 'year' ? 'no ano' : 'no período';
       document.getElementById('macro-stat-grid').innerHTML = `
         <article class="macro-stat-card">
           <span class="macro-stat-label">Sequência atual</span>
@@ -838,31 +890,19 @@
         <article class="macro-stat-card macro-stat-progress">
           <span class="macro-stat-label">Percentual de dias positivos ${rangeLabel}</span>
           <strong class="macro-stat-value">${positivePercentage}%</strong>
-          <progress max="100" value="${positivePercentage}" aria-label="Percentual de dias positivos"></progress>
+          <progress max="100" value="${100 * counts.v / rangeDayCount}" aria-label="Percentual de dias positivos"></progress>
           <span class="macro-stat-detail">${counts.v} de ${rangeDayCount} dias do intervalo</span>
         </article>
       `;
 
       const calendarTarget = document.getElementById('calendar-view-target');
-      if (macroViewMode === "month") {
+      if (calendarRange === 'month') {
         calendarTarget.innerHTML = renderCalendarMonth(selectedMonth.getFullYear(), selectedMonth.getMonth());
-      } else if (macroViewMode === "year") {
-        calendarTarget.innerHTML = `<div class="annual-months-grid">${Array.from({ length: 12 }, (_, month) => `
-          <article class="annual-month-card">${renderCalendarMonth(selectedYear, month, true)}</article>
-        `).join("")}</div>`;
       } else {
-        const months = [];
-        let year = periodStart.getFullYear();
-        let month = periodStart.getMonth();
-        while (year < periodEnd.getFullYear() || (year === periodEnd.getFullYear() && month <= periodEnd.getMonth())) {
-          months.push(`<article class="period-month-card">${renderCalendarMonth(year, month, true, periodStart, periodEnd)}</article>`);
-          month += 1;
-          if (month > 11) {
-            month = 0;
-            year += 1;
-          }
-        }
-        calendarTarget.innerHTML = `<div class="period-months-grid">${months.join("")}</div>`;
+        const layout = calendarRange === 'year' ? 'annual' : 'period';
+        calendarTarget.innerHTML = `<div class="${layout}-months-grid">${getCalendarMonths(rangeStart, rangeEnd).map(date => `
+          <article class="${layout}-month-card">${renderCalendarMonth(date.getFullYear(), date.getMonth(), true, rangeStart, rangeEnd)}</article>
+        `).join('')}</div>`;
       }
 
       renderSelectedDayDetails();
@@ -917,17 +957,17 @@
         && lastCalendarClick.dateKey === dateKey
         && clickTime - lastCalendarClick.clickTime < 500) {
         lastCalendarClick = null;
-        monthlyDateWasSelected = true;
         navigateToWeeklyDate(dateKey);
         return;
       }
 
       lastCalendarClick = { dateKey, clickTime };
-      monthlyDateWasSelected = true;
-      selectedDateKey = dateKey;
-      renderMacro();
+      selectCalendarDay(dateKey);
+      const restoreFocus = document.activeElement === dayButton;
+      renderCalendar();
+      const selectedDayButton = calendarViewTarget.querySelector(`[data-calendar-date="${dateKey}"]`);
+      if (restoreFocus) selectedDayButton?.focus({ preventScroll: true });
       if (shouldShowTouchPreview) {
-        const selectedDayButton = calendarViewTarget.querySelector(`[data-calendar-date="${dateKey}"]`);
         if (selectedDayButton) {
           showDayPreview(dateKey, selectedDayButton);
         }
@@ -953,101 +993,42 @@
       }
     });
 
-    document.querySelectorAll('[data-macro-mode]').forEach(button => {
+    document.querySelectorAll('[data-calendar-mode]').forEach(button => {
       button.addEventListener('click', () => {
-        macroViewMode = button.dataset.macroMode;
-        if (macroViewMode === "year" && Number(selectedDateKey.slice(0, 4)) !== selectedYear) {
-          selectedDateKey = `${selectedYear}-01-01`;
-        }
-        if (macroViewMode === "period"
-          && (selectedDateKey < toDateKey(periodStart) || selectedDateKey > toDateKey(periodEnd))) {
-          selectedDateKey = toDateKey(periodStart);
-        }
-        if (macroViewMode === "month"
-          && selectedDateKey.slice(0, 7) !== `${selectedMonth.getFullYear()}-${String(selectedMonth.getMonth() + 1).padStart(2, "0")}`) {
-          selectedDateKey = toDateKey(selectedMonth);
-        }
-        renderMacro();
+        if (calendarMode === button.dataset.calendarMode) return;
+        calendarMode = button.dataset.calendarMode;
+        renderCalendar(true);
       });
     });
 
-    document.getElementById('previous-month').addEventListener('click', () => {
-      selectedMonth = new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() - 1, 1, 12);
-      selectedDateKey = toDateKey(selectedMonth);
-      renderMacro();
+    document.getElementById('period-start').value = toDateKey(periodStart);
+    document.getElementById('period-end').value = toDateKey(periodEnd);
+    document.querySelectorAll('[data-calendar-range]').forEach(button => {
+      button.addEventListener('click', () => {
+        if (calendarRange === button.dataset.calendarRange) return;
+        calendarRange = button.dataset.calendarRange;
+        const [start, end] = getVisibleDateRange();
+        if (selectedDateKey < toDateKey(start) || selectedDateKey > toDateKey(end)) {
+          selectCalendarDay(toDateKey(start));
+        }
+        renderCalendar(true);
+      });
     });
 
-    document.getElementById('next-month').addEventListener('click', () => {
-      selectedMonth = new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + 1, 1, 12);
-      selectedDateKey = toDateKey(selectedMonth);
-      renderMacro();
-    });
-
-    document.getElementById('current-month').addEventListener('click', () => {
-      selectedMonth = new Date(today.getFullYear(), today.getMonth(), 1, 12);
-      selectedDateKey = toDateKey(today);
-      renderMacro();
-    });
-
-    document.getElementById('previous-year').addEventListener('click', () => {
-      selectedYear -= 1;
-      selectedDateKey = `${selectedYear}-01-01`;
-      renderMacro();
-    });
-
-    document.getElementById('next-year').addEventListener('click', () => {
-      selectedYear += 1;
-      selectedDateKey = `${selectedYear}-01-01`;
-      renderMacro();
-    });
-
-    document.getElementById('current-year').addEventListener('click', () => {
-      selectedYear = today.getFullYear();
-      selectedDateKey = toDateKey(today);
-      renderMacro();
-    });
-
-    function selectEventsMonth(date) {
-      eventsCalendarYear = date.getFullYear();
-      eventsMonth = date.getMonth();
-      renderEventsCalendar();
+    function navigateCalendarRange(date) {
+      selectCalendarDay(toDateKey(date));
+      renderCalendar(true);
     }
 
-    document.querySelectorAll('[data-events-mode]').forEach(button => {
-      button.addEventListener('click', () => {
-        eventsMode = button.dataset.eventsMode;
-        document.querySelectorAll('[data-events-mode]').forEach(option => {
-          option.classList.toggle('active', option === button);
-          option.setAttribute('aria-pressed', String(option === button));
-        });
-        renderEventsCalendar();
-        positionEventsCalendarAtCurrentMonth();
-      });
-    });
-    document.getElementById('previous-events-month').addEventListener('click', () => selectEventsMonth(new Date(eventsCalendarYear, eventsMonth - 1, 1)));
-    document.getElementById('next-events-month').addEventListener('click', () => selectEventsMonth(new Date(eventsCalendarYear, eventsMonth + 1, 1)));
-    document.getElementById('current-events-month').addEventListener('click', () => selectEventsMonth(today));
-
-    document.getElementById('previous-events-year').addEventListener('click', () => {
-      eventsCalendarYear -= 1;
-      renderEventsCalendar();
-      positionEventsCalendarAtCurrentMonth();
-    });
-
-    document.getElementById('next-events-year').addEventListener('click', () => {
-      eventsCalendarYear += 1;
-      renderEventsCalendar();
-      positionEventsCalendarAtCurrentMonth();
-    });
-
-    document.getElementById('current-events-year').addEventListener('click', () => {
-      eventsCalendarYear = today.getFullYear();
-      renderEventsCalendar();
-      positionEventsCalendarAtCurrentMonth();
-    });
+    document.getElementById('previous-month').addEventListener('click', () => navigateCalendarRange(new Date(selectedYear, selectedMonth.getMonth() - 1, 1, 12)));
+    document.getElementById('next-month').addEventListener('click', () => navigateCalendarRange(new Date(selectedYear, selectedMonth.getMonth() + 1, 1, 12)));
+    document.getElementById('previous-year').addEventListener('click', () => navigateCalendarRange(new Date(selectedYear - 1, 0, 1, 12)));
+    document.getElementById('next-year').addEventListener('click', () => navigateCalendarRange(new Date(selectedYear + 1, 0, 1, 12)));
+    document.getElementById('current-month').addEventListener('click', () => navigateCalendarRange(today));
+    document.getElementById('current-year').addEventListener('click', () => navigateCalendarRange(today));
 
     document.getElementById('add-calendar-event').addEventListener('click', () => {
-      openEventDialog();
+      openEventDialog(selectedDateKey);
     });
 
     document.getElementById('events-calendar').addEventListener('click', event => {
@@ -1058,7 +1039,18 @@
         return;
       }
 
+      const dayCell = event.target.closest('[data-event-date]');
       const eventButton = event.target.closest('[data-event-id]');
+      const dayButton = event.target.closest('[data-open-events-day]');
+      if (!dayCell || (!eventButton && !dayButton)) return;
+      selectCalendarDay(dayCell.dataset.eventDate);
+      const previous = document.querySelector('#events-calendar .events-day.is-selected');
+      previous?.classList.remove('is-selected');
+      const previousButton = previous?.querySelector('.events-day-add');
+      if (previousButton) previousButton.setAttribute('aria-label', `Ver detalhes de ${previousButton.dataset.dateLabel}`);
+      dayCell.classList.add('is-selected');
+      const selectedButton = dayCell.querySelector('.events-day-add');
+      selectedButton.setAttribute('aria-label', `Ver detalhes de ${selectedButton.dataset.dateLabel}, dia selecionado`);
       if (eventButton) {
         const calendarEvent = calendarEvents.find(item => item.id === eventButton.dataset.eventId);
         if (calendarEvent) {
@@ -1067,10 +1059,35 @@
         return;
       }
 
-      const dateButton = event.target.closest('[data-event-date]');
-      if (dateButton) {
-        openEventDialog(dateButton.dataset.eventDate);
+      openEventsDayDetails(selectedDateKey);
+    });
+
+    eventsDayDialog.addEventListener('click', event => {
+      const addButton = event.target.closest('[data-add-day-event]');
+      if (addButton) {
+        openEventDialog(addButton.dataset.addDayEvent);
+        return;
       }
+      const eventButton = event.target.closest('[data-event-id]');
+      if (eventButton) {
+        const item = calendarEvents.find(entry => entry.id === eventButton.dataset.eventId);
+        if (item) openEventDialog(item.date, item);
+      }
+    });
+
+    document.getElementById('event-dialog').addEventListener('close', () => {
+      if (!eventsDayDialog.open) return;
+      const addButton = eventsDayDialog.querySelector('[data-add-day-event]');
+      const itemId = document.getElementById('event-id').value;
+      renderEventsDayItems(addButton.dataset.addDayEvent);
+      (eventsDayDialog.querySelector(`[data-event-id="${CSS.escape(itemId)}"]`)
+        || addButton).focus();
+    });
+
+    eventsDayDialog.addEventListener('close', () => {
+      const dateKey = eventsDayDialog.querySelector('[data-add-day-event]').dataset.addDayEvent;
+      const dayCell = document.querySelector(`[data-event-date="${CSS.escape(dateKey)}"]`);
+      if (!dayCell?.contains(document.activeElement)) dayCell?.querySelector('.events-day-add')?.focus();
     });
 
     document.getElementById('weekly-grid').addEventListener('click', event => {
@@ -1175,7 +1192,7 @@
     }
 
     eventsCalendarScroll.addEventListener('pointerdown', event => {
-      if (eventsMode === 'month') return;
+      if (calendarRange !== 'year') return;
       if (event.button === 0) {
         startEventsCalendarDrag(event.clientX, event.clientY, event.target);
       }
@@ -1358,7 +1375,7 @@
         localStorage.setItem('weekly_planner_data', JSON.stringify(weekData));
       }
       renderWeeklyGrid();
-      renderMacro();
+      renderCalendar();
       feedback.textContent = `Atividades removidas de ${clearedWeeks} semana(s), entre ${rangeLabel}. Os status diários foram mantidos.`;
     });
 
@@ -1441,21 +1458,22 @@
       }
       periodStart = fromDateKey(startValue);
       periodEnd = fromDateKey(endValue);
-      selectedDateKey = startValue;
+      if (selectedDateKey < startValue || selectedDateKey > endValue) selectCalendarDay(startValue);
       error.textContent = "";
-      renderMacro();
+      renderCalendar();
     });
 
-    document.getElementById('return-to-monthly').addEventListener('click', () => {
-      document.querySelector('.nav-tab-item[data-view="macro"]').click();
+    document.getElementById('return-to-calendar').addEventListener('click', () => {
+      const button = document.querySelector('.nav-tab-item[data-view="events"]');
+      button.click();
+      button.focus();
     });
 
     function navigateToWeeklyDate(dateKey) {
       const selectedDate = fromDateKey(dateKey);
       const selectedDayIndex = selectedDate.getDay();
-      selectedDateKey = dateKey;
-      monthlyDateWasSelected = true;
       document.querySelector('.nav-tab-item[data-view="weekly"]').click();
+      loadWeekDataForStart(selectedDate, selectedDate);
 
       requestAnimationFrame(() => {
         const dayCard = document.getElementById(`weekly-day-${selectedDayIndex}`);
@@ -1469,6 +1487,27 @@
       });
     }
 
+    function openCalendarAtDate(dateKey, mode) {
+      calendarMode = mode;
+      calendarRange = 'month';
+      selectCalendarDay(dateKey);
+      document.querySelector('.nav-tab-item[data-view="events"]').click();
+    }
+
+    function navigateToCalendarDate(dateKey, itemId) {
+      openCalendarAtDate(dateKey, 'agenda');
+      const dayCell = document.querySelector(`[data-event-date="${CSS.escape(dateKey)}"]`);
+      const eventButton = itemId && dayCell?.querySelector(`[data-event-id="${CSS.escape(itemId)}"]`);
+      const dateButton = dayCell?.querySelector('.events-day-add');
+      (eventButton || dateButton)?.focus();
+      if (itemId && !eventButton && dateButton) openEventsDayDetails(dateKey, itemId);
+    }
+
+    function navigateToTrackingDate(dateKey) {
+      openCalendarAtDate(dateKey, 'productivity');
+      document.querySelector(`[data-calendar-date="${CSS.escape(dateKey)}"]`)?.focus();
+    }
+
     document.getElementById('day-details').addEventListener('click', event => {
       if (event.target.closest('#edit-selected-day')) {
         navigateToWeeklyDate(selectedDateKey);
@@ -1478,24 +1517,20 @@
     document.querySelectorAll('.nav-tab-item[data-view]').forEach(button => {
       button.addEventListener('click', () => {
         const view = button.dataset.view;
-        const isMacro = view === "macro";
-        const wasMacro = !document.getElementById('macro-view').hidden;
-        if (isMacro && !wasMacro) {
-          monthlyDateWasSelected = false;
-        }
-        if (view === "weekly" && wasMacro) {
-          const dateToHighlight = monthlyDateWasSelected ? fromDateKey(selectedDateKey) : today;
+        const wasCalendar = !document.getElementById('events-view').hidden;
+        if (view === 'weekly' && wasCalendar) {
+          const dateToHighlight = fromDateKey(selectedDateKey);
           loadWeekDataForStart(dateToHighlight, dateToHighlight);
         }
         document.getElementById('today-view').hidden = view !== "today";
         document.getElementById('weekly-view').hidden = view !== "weekly";
-        document.getElementById('macro-view').hidden = !isMacro;
         document.getElementById('events-view').hidden = view !== "events";
+        document.getElementById('projects-view').hidden = view !== 'projects';
         document.getElementById('page-title').textContent = {
           today: "Hoje",
-          weekly: "Planejamento Semanal",
-          macro: "Acompanhamento Mensal",
-          events: "Eventos e Prazos"
+          weekly: "Planejamento de estudos",
+          events: "Calendário",
+          projects: 'Projetos'
         }[view];
 
         document.querySelectorAll('.nav-tab-item[data-view]').forEach(viewButton => {
@@ -1504,12 +1539,9 @@
           viewButton.setAttribute('aria-pressed', String(isActive));
         });
 
-        if (isMacro) {
-          renderMacro();
-        } else if (view === "events") {
-          renderEventsCalendar();
-          positionEventsCalendarAtCurrentMonth();
-        }
+        if (view === 'events') renderCalendar(true);
+        else hideDayPreview();
+        if (view === 'projects') window.lifeProjects?.render();
       });
     });
 
@@ -1569,14 +1601,17 @@
       weekData[dayIdx].status = weekData[dayIdx].status === statusType ? '' : statusType;
       saveWeekData();
       renderWeeklyGrid();
-      renderMacro();
+      renderCalendar();
     }
 
     renderWeeklyGrid();
-    renderMacro();
+    renderCalendar();
 
 window.plannerBridge = {
   getItems: () => calendarEvents,
+  openStudyDay: navigateToWeeklyDate,
+  openCalendarDay: navigateToCalendarDate,
+  openTrackingDay: navigateToTrackingDate,
   saveItems: items => { calendarEvents = items; saveCalendarEvents(); },
   editItem: item => openPlanningItemDialog(item.date, item.kind, item),
   applyChanges(changes) {

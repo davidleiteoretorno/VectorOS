@@ -1133,18 +1133,6 @@
       font-weight: 800;
     }
 
-    .events-day-add-icon {
-      margin-left: auto;
-      color: var(--text-muted);
-      font-size: 1rem;
-      opacity: 0;
-    }
-
-    .events-day-add:hover .events-day-add-icon,
-    .events-day-add:focus-visible .events-day-add-icon {
-      opacity: 1;
-    }
-
     .events-day-items {
       display: flex;
       flex-direction: column;
@@ -1810,6 +1798,55 @@
 .today-panel .life-actions button,.today-panel .life-event button,.today-panel .life-habit button{font-size:.73rem;min-height:32px;padding:5px 9px}
 .today-panel .life-actions label{font-size:.78rem;display:flex;align-items:center;gap:5px}
 .today-panel ul{list-style:none;padding:0}.today-panel .today-list li{border-bottom:1px solid var(--border-color);padding:8px 0 12px}.today-panel .today-list li:last-child{border:0}
+.today-panel .today-list {
+  max-height: clamp(14rem, 55dvh, 29rem);
+  margin-top: .5rem;
+  padding-inline-end: .5rem;
+  overflow-y: auto;
+  scrollbar-color: var(--control-border) transparent;
+}
+.today-panel .today-upcoming-list {
+  max-height: clamp(12rem, 45dvh, 22rem);
+  padding-inline: .2rem .5rem;
+  overflow-y: auto;
+  scrollbar-color: var(--control-border) transparent;
+}
+.today-panel .life-tab-links { margin-bottom: 1rem; }
+.today-panel .life-warning { color: #f6ce94; }
+.life-plan-suggestion { margin-top: .75rem; padding: .7rem; background: var(--surface-soft); border-radius: 9px; }
+.life-plan-suggestion .life-actions { margin-top: .45rem; }
+.life-plan-list li, .life-resume + .life-resume { padding: .6rem 0; border-top: 1px solid var(--border-color); }
+.life-plan-list { margin: .7rem 0; }
+.life-resume { padding: .5rem 0; overflow-wrap: anywhere; }
+.life-resume .life-actions { margin-top: .35rem; }
+.life-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; }
+.life-project-grid { display: grid; grid-template-columns: minmax(0,1.45fr) minmax(0,1fr); align-items: start; gap: 16px; }
+.projects-panel .life-project-selected { border-color: #8899ec; background: #242d42; }
+.projects-panel .life-project-selected h3, .life-idea-card h3 { margin-bottom: .4rem; }
+.projects-panel .life-project-meta { margin: .35rem 0; font-size: .82rem; }
+.projects-panel .life-project-notes { padding: .75rem 0; margin: .65rem 0; border-block: 1px solid var(--border-color); }
+.life-project-notes > div + div { margin-top: .45rem; }
+.life-project-notes dt { font-weight: 700; }
+.life-project-notes dd { margin: 0; overflow-wrap: anywhere; }
+.projects-panel h4 { margin: .8rem 0 .35rem; }
+.projects-panel .life-project-row { text-align: left; display: grid; gap: .3rem; padding: .8rem; overflow-wrap: anywhere; }
+.projects-panel .life-project-row[aria-pressed="true"] { border-color: #a5b4fc; background: #303958; }
+.life-tag { padding: .2rem .6rem; border-radius: 1rem; background: #273948; color: #b7e5dc; font-size: .75rem; }
+.projects-panel .life-history li { padding: .5rem 0; border-bottom: 1px solid var(--border-color); overflow-wrap: anywhere; }
+.life-history time { font-size: .78rem; color: var(--text-muted); }
+.life-idea-card p { overflow-wrap: anywhere; margin-bottom: .6rem; }
+.life-form-stack, .life-work-dialog form { display: grid; gap: .65rem; }
+.life-work-dialog { max-width: 36rem; padding: 1.2rem; }
+.life-work-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+.life-work-dialog input[type=checkbox] { width: 18px; }
+.life-work-dialog input, .life-work-dialog select { max-width: 100%; }
+.life-work-dialog h2 { margin: 0; }
+.life-work-dialog label { font-size: .85rem; }
+.life-work-dialog textarea, .life-form-stack textarea { width: 100%; resize: vertical; }
+.life-work-dialog .life-inline-label { display: flex; align-items: center; gap: .6rem; }
+.life-form-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem; }
+@media(max-width:760px){.life-project-grid{grid-template-columns:1fr}.life-project-grid > .life-stack{order:-1;max-height:17rem;overflow:auto}}
+.today-panel .life-event > .life-actions { flex: 0 1 auto; justify-content: flex-end; }
 .today-panel .life-event{display:flex;align-items:flex-start;gap:10px;padding:12px 0;border-bottom:1px solid var(--border-color);font-size:.85rem}.today-panel .life-event:last-child{border:0}.today-panel .life-event>div{flex:1;min-width:0}.today-panel .life-event small{display:block;font-size:.72rem;margin-top:3px}.today-panel .life-date{background:var(--surface-soft);border-radius:8px;padding:7px;min-width:49px;text-align:center;color:var(--life-accent);font-weight:650}.today-panel .life-empty{font-size:.85rem;color:var(--text-muted)}
 .today-panel .life-habit{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}.today-panel .life-habit label{display:flex;align-items:center;gap:8px;font-size:.85rem}.today-panel .life-backup{margin-top:16px}.today-panel .life-backup p{font-size:.8rem;margin-bottom:12px}
 @media(max-width:760px){body{padding:12px}.today-panel .life-grid{grid-template-columns:1fr}.today-panel .life-hero{align-items:flex-start;flex-wrap:wrap}.today-panel .life-card{padding:15px}.today-panel .life-metrics>div{padding:10px}.today-panel .life-metrics small{font-size:.7rem}.today-panel .life-metrics strong{font-size:1.5rem}.today-panel .life-fields label{width:auto}.today-panel .life-capture input{width:0}.today-panel .life-habit label{width:auto}.today-panel .life-priority{width:100%}}
@@ -1833,7 +1870,7 @@
 .top-navbar .nav-tab-item { justify-content: flex-start; text-align: left; font-size: .86rem; }
 .top-navbar .nav-tab-item.active { background: #303851; color: #d7deff; }
 .top-navbar .nav-tab-item.active::after { display: none; }
-.app-container:has(> #today-view:not([hidden])) > #page-title { display: none; }
+.app-container:has(> :is(#today-view, #projects-view):not([hidden])) > #page-title { display: none; }
 
 .today-panel .life-hero h1 {
   font-size: clamp(1.25rem, 3vw, 1.8rem);
@@ -1875,6 +1912,7 @@
 .today-panel .life-progress progress { display: block; width: 100%; accent-color: var(--life-accent); }
 
 @media (max-width: 760px) {
+  .today-panel .life-hero { flex-wrap: wrap; }
   .app-container { padding-left: 0; }
   .app-container > .top-navbar {
     position: static;
@@ -1922,6 +1960,9 @@
   border: 1px solid var(--border-color);
   border-radius: .75rem;
 }
+#events-view .calendar-toolbar { display: grid; }
+.calendar-toolbar-options { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.calendar-toolbar .macro-toolbar { justify-content: flex-start; gap: .65rem; margin-bottom: 0; }
 #events-view .events-month-view {
   max-height: none;
   cursor: auto;
@@ -1930,17 +1971,55 @@
 .events-month-view .events-calendar { width: 100%; }
 .events-month-view .events-month-row { display: block; }
 .events-month-view .events-month-name { display: none; }
-.events-month-view .events-month-days { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.events-period-view .events-month-row + .events-month-row { border-top: 1px solid var(--border-color); }
+.events-period-view .events-month-name { position: static; display: block; padding: .55rem; border: 0; text-align: center; }
+.events-month-view .events-month-days,
+.events-month-weekdays { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.events-month-weekdays {
+  display: grid;
+  padding: .4rem 0;
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-muted);
+  text-align: center;
+  font-size: .72rem;
+  font-weight: 700;
+}
 .events-month-view .events-day {
   min-height: 5.5rem;
   border-bottom: 1px solid var(--border-color);
   cursor: auto;
 }
 .events-month-view .events-day.is-today { box-shadow: inset 0 0 0 2px #a5b4fc; }
+.events-day.is-selected .events-day-add { background: var(--surface-hover); box-shadow: inset 0 0 0 2px var(--primary); }
+.events-month-view .events-day-add { justify-content: center; }
+.events-month-view .events-day-weekday { display: none; }
+.events-month-view .event-card > span,
+.events-month-view .event-card-kind {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.events-day-more {
+  min-height: 26px;
+  padding: 0 .2rem;
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  background: var(--surface-soft);
+  color: var(--text-main);
+  font-size: .72rem;
+  cursor: pointer;
+}
+.events-day-more:hover,
+.events-day-more:focus-visible { background: var(--surface-hover); }
+.events-day-dialog h2 { text-transform: capitalize; }
+.events-day-dialog .events-day-items { padding: .8rem 0; }
+.events-day-dialog .event-card { font-size: .9rem; }
+.events-day-dialog .event-card-kind { font-size: .72rem; }
 
 @media (max-width: 600px) {
-  .events-month-view .events-day-add { flex-wrap: wrap; gap: .15rem .35rem; }
-  .events-month-view .events-day-add-icon { display: none; }
+  .events-month-view .events-day-add { min-height: 40px; padding: .2rem; }
+  .events-day-more span { display: none; }
   .events-month-view .events-day-items { padding: .2rem; }
   .events-month-view .event-card {
     min-width: 0;
@@ -1970,6 +2049,7 @@
 }
 .weekly-day-links button:hover { background: var(--surface-hover); }
 .weekly-day-links button[aria-current="date"] { border-color: #a5b4fc; background: #343e57; }
+.weekly-day-links button[aria-pressed="true"] { outline: 2px solid #a5b4fc; outline-offset: 2px; }
 .weekly-day-links small { color: var(--text-muted); }
 .weekly-range-disclosure {
   border: 1px solid var(--border-color);
@@ -1980,6 +2060,7 @@
 .weekly-range-disclosure summary { cursor: pointer; padding: .7rem .85rem; }
 .weekly-range-disclosure .weekly-range-controls { margin: 0; border: 0; }
 #weekly-grid .day-card { min-height: 0; border-radius: .75rem; }
+#weekly-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
 #weekly-grid .day-card:focus { outline: 2px solid #a5b4fc; outline-offset: 2px; }
 
 .macro-summary h2 {
@@ -2017,4 +2098,20 @@
 @media (max-width: 600px) {
   #macro-view .annual-months-grid,
   #macro-view .period-months-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.today-panel .life-energy {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: start;
+  gap: .4rem .8rem;
+  margin-bottom: 1rem;
+}
+.today-panel .life-energy label { align-self: center; font-weight: 650; }
+.today-panel .life-energy p { font-size: .85rem; }
+.today-panel .life-energy ul { list-style: disc; padding-left: 1.2rem; font-size: .85rem; }
+
+@media (max-width: 600px) {
+  .today-panel .life-energy { grid-template-columns: minmax(0, 1fr) auto; }
+  .today-panel .life-energy > div { grid-column: 1 / -1; }
 }

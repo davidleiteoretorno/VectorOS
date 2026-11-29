@@ -5,7 +5,8 @@
   const root = document.getElementById('today-view');
   const bridge = window.plannerBridge;
   const itemQueue = window.calendarItemQueue;
-  const keys = ['weekly_planner_data','weekly_planner_history','calendar_events','weekly_planner_schedules','weekly_planner_week_start','weekly_planner_week_order','calendar_november_2026_tasks_imported','weekly_planner_october_2026_imported','life_today'];
+  const projects = window.lifeProjects;
+  const keys = ['weekly_planner_data','weekly_planner_history','calendar_events','weekly_planner_schedules','weekly_planner_week_start','weekly_planner_week_order','calendar_november_2026_tasks_imported','weekly_planner_october_2026_imported','life_today',projects.key];
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const day = (d = new Date()) => { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
   const read = () => { try { return JSON.parse(localStorage.getItem('life_today') || '{}'); } catch { return {}; } };
@@ -59,6 +60,7 @@
   function validate(data) {
     if (!data || data.format !== 'produtividade' || data.version !== 1 || !data.storage || typeof data.storage !== 'object' || Array.isArray(data.storage)) throw Error('Formato ou versão inválida.');
     for (const [k,v] of Object.entries(data.storage)) if (!keys.includes(k) || typeof v !== 'string') throw Error('Campo de armazenamento inválido.');
+    if (projects.key in data.storage) projects.validate(JSON.parse(data.storage[projects.key]));
     for (const k of ['weekly_planner_data','weekly_planner_history','calendar_events','weekly_planner_schedules','life_today']) if (k in data.storage) JSON.parse(data.storage[k]);
     for (const k of ['weekly_planner_history','weekly_planner_schedules','life_today']) if (k in data.storage) { const v=JSON.parse(data.storage[k]); if (!v || typeof v !== 'object' || Array.isArray(v)) throw Error('Estrutura inv?lida: '+k); }
     if ('weekly_planner_data' in data.storage && !Array.isArray(JSON.parse(data.storage.weekly_planner_data))) throw Error('Semana inv?lida.');
@@ -78,6 +80,7 @@
         if (typeof (item.time ?? '') !== 'string' || !/^(|[0-2][0-9]:[0-5][0-9])$/.test(item.time ?? '') || (item.time && +item.time.slice(0,2)>23) || typeof (item.notes ?? '') !== 'string' || !['exam','deadline','appointment','other',undefined].includes(item.category) || (item.archived !== undefined && typeof item.archived !== 'boolean') || (item.area !== undefined && typeof item.area !== 'string')) throw Error('Campos de tarefa inválidos.');
         for (const key of ['endTime','departureTime']) if (item[key] !== undefined && (typeof item[key] !== 'string' || !/^(|[01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9])$/.test(item[key]))) throw Error('Horário inválido.');
         if (item.confirmation !== undefined && !['confirmado','provisório','a confirmar'].includes(item.confirmation)) throw Error('Confirmação inválida.');
+        if (item.projectId !== undefined && (typeof item.projectId !== 'string' || item.projectId.length > 128)) throw Error('Vínculo de projeto inválido.');
         ids.add(item.id);
       }
     }
@@ -91,7 +94,8 @@
       if (file.size > 5 * 1024 * 1024) throw Error('Arquivo maior que 5 MB.');
       const data = validate(JSON.parse(await file.text()));
       const incoming = JSON.parse(data.storage.calendar_events || '[]');
-      preview.textContent = `Arquivo validado: ${incoming.length} tarefas e compromissos, ${Object.keys(data.storage).length} grupos. Exporte um backup antes de continuar. `;
+      const portfolio = data.storage[projects.key] && JSON.parse(data.storage[projects.key]);
+      preview.textContent = `Arquivo validado: ${incoming.length} tarefas e compromissos${portfolio ? `, ${portfolio.projects.length} projetos e ${portfolio.ideas.length} ideias` : ''}. Para adicionar sem apagar os dados atuais, use Mesclar. `;
       for (const mode of ['Mesclar', 'Restaurar']) {
         const button = document.createElement('button');
         button.textContent = mode;
@@ -108,6 +112,7 @@
               if (k in data.storage) next[k] = JSON.stringify({...JSON.parse(data.storage[k]), ...JSON.parse(before[k] || '{}')});
             }
             if ('life_today' in data.storage) next.life_today = JSON.stringify({...JSON.parse(data.storage.life_today), ...JSON.parse(before.life_today || '{}')});
+            if (portfolio && before[projects.key]) next[projects.key] = JSON.stringify(projects.merge(portfolio, projects.validate(JSON.parse(before[projects.key]))));
             for (const k of keys) if (!(k in next) && k in data.storage) next[k] = data.storage[k];
           }
           try {
@@ -123,78 +128,128 @@
       }
     } catch (error) { preview.textContent = 'Importacao recusada: ' + error.message; }
   }
-  let agendaDate;
-  function render() {
-    const state=read(), items=bridge.getItems(), today=day();
-    const tasks=items.filter(i=>i.kind==='task');
-    const currentDate = new Date(today + 'T12:00:00');
-    const monday = new Date(currentDate);
-    monday.setDate(currentDate.getDate() - (currentDate.getDay() + 6) % 7);
-    const week = Array.from({length: 7}, (_, index) => {
-      const date = new Date(monday);
-      date.setDate(monday.getDate() + index);
-      return {date, key: day(date)};
-    });
-    if (!week.some(entry => entry.key === agendaDate)) agendaDate = today;
-    const agenda = items.filter(i => i.kind !== 'task' && i.date === agendaDate && !i.archived)
-      .sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
-    const weeklyTasks = tasks.filter(i => !i.archived && i.date >= week[0].key && i.date <= week[6].key);
-    const weeklyDone = weeklyTasks.filter(i => i.done).length;
-    const dateTitle = new Intl.DateTimeFormat('pt-BR', {weekday:'long', day:'numeric', month:'long'});
-    const weekday = new Intl.DateTimeFormat('pt-BR', {weekday:'short'});
-    const upcoming=items.filter(i=>i.kind!=='task' && !i.archived && (!i.date || i.date>today)).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')).slice(0,12);
-    const conflicts=items.filter(i=>i.kind!=='task'&&!i.archived&&i.date&&i.departureTime).flatMap(i=>items.filter(j=>j!==i&&j.kind!=='task'&&!j.archived&&j.date===i.date&&j.time&&j.endTime&&j.time<i.time&&j.endTime>i.departureTime).map(j=>`${i.date}: ${j.title} pode conflitar com a saída para ${i.title}.`));
-    const deadlines=tasks.filter(i=>!i.done&&!i.archived&&i.dueDate&&i.area!=='Projetos futuros').sort((a,b)=>a.dueDate.localeCompare(b.dueDate)).slice(0,5);
-    const visible=tasks.filter(i => state.showArchived ? i.archived : !i.archived).filter(i => !state.area || (i.area||'Caixa de entrada')===state.area).sort((a,b)=>(state.priorities||[]).includes(b.id)-(state.priorities||[]).includes(a.id));
-    const priorities=Array.isArray(state.priorities)?state.priorities:[];
-    const selected=priorities.map(id=>tasks.find(t=>t.id===id&&!t.archived)).filter(Boolean);
-    const dateLabel=d=>d?d.slice(8,10)+'/'+d.slice(5,7):'Sem data';
-    const eventRow=i=>`<li class="life-event"><span class="life-date">${esc(dateLabel(i.date))}<small>${esc(i.time||'—')}</small></span><div><strong>${esc(i.title)}</strong><small>${esc(i.confirmation||'a confirmar')}${i.endTime?' · até '+esc(i.endTime):''}</small>${i.notes?`<small>${esc(i.notes)}</small>`:''}</div><button data-event-edit="${esc(i.id)}" aria-label="Editar compromisso">Editar</button></li>`;
-    root.innerHTML=`<header class="life-hero"><h1>${esc(dateTitle.format(currentDate))}</h1><button type="button" id="new-task" class="life-primary">+ Nova tarefa</button></header>
-      <section class="life-focus"><label for="today-focus">Foco da semana</label><input id="today-focus" maxlength="200" value="${esc(state.focus||'')}" placeholder="Qual é o foco desta semana?"></section>
-      <div class="life-week" role="group" aria-label="Agenda da semana">${week.map(({date, key}) => `<button type="button" data-agenda-date="${key}" aria-pressed="${key === agendaDate}" ${key === today ? 'aria-current="date"' : ''} aria-label="${esc(dateTitle.format(date))}"><small>${esc(weekday.format(date))}</small><strong>${date.getDate()}</strong><span aria-hidden="true">${items.some(i => i.date === key && !i.archived) ? '•' : '&nbsp;'}</span></button>`).join('')}</div>
-      <div class="life-grid"><div class="life-stack"><section class="life-card"><h2>Prioridades de hoje <small>${selected.filter(i=>i.done).length} de ${selected.length}</small></h2>${selected.map(i=>`<label class="life-priority"><input type="checkbox" data-done="${esc(i.id)}" ${i.done?'checked':''}><span>${esc(i.title)}<small>${esc(i.notes||i.area||'')}</small></span></label>`).join('')||'<p class="life-empty">Escolha até três tarefas na lista abaixo.</p>'}</section>
-      <details class="life-card" id="quick-capture"><summary>Captura rápida</summary><form id="quick-form"><div class="life-capture"><input name="title" aria-label="Nova tarefa" placeholder="O que precisa fazer?" maxlength="120" required><button class="life-primary">Adicionar</button></div><details><summary>Área e datas (opcional)</summary><div class="life-fields"><label>Área <select name="area"><option>Caixa de entrada</option><option>Faculdade</option><option>Financeiro e profissional</option><option>Vida pessoal</option><option>Projetos futuros</option></select></label><label>Execução <input type="date" name="date"></label><label>Prazo <input type="date" name="dueDate"></label></div></details></form></details>
-      <section class="life-card"><h2>Tarefas e próximas ações</h2><div class="life-fields"><label>Área <select id="area-filter"><option value="">Todas</option>${['Caixa de entrada','Faculdade','Financeiro e profissional','Vida pessoal','Projetos futuros'].map(a=>`<option ${state.area===a?'selected':''}>${a}</option>`).join('')}</select></label><button id="toggle-archive">${state.showArchived?'Ver ativas':'Ver arquivadas'}</button></div><ul class="today-list">${visible.filter(i=>state.area||i.area!=='Projetos futuros').map(i=>`<li><label class="life-priority"><input type="checkbox" data-done="${esc(i.id)}" ${i.done?'checked':''}><span>${esc(i.title)}<small>${esc(i.area||'Caixa de entrada')} ${i.date?' · '+esc(dateLabel(i.date)):''} ${i.dueDate?' · prazo '+esc(dateLabel(i.dueDate)):''}</small></span></label>${i.notes?`<small>${esc(i.notes)}</small>`:''}<div class="life-actions"><label><input type="checkbox" data-priority="${esc(i.id)}" ${priorities.includes(i.id)?'checked':''}> Prioridade</label><button data-edit="${esc(i.id)}">Editar</button><button data-postpone="${esc(i.id)}">Reagendar</button><button data-archive="${esc(i.id)}">${i.archived?'Recuperar':'Arquivar'}</button></div></li>`).join('')||'<li class="life-empty">Nenhuma tarefa nesta lista.</li>'}</ul></section></div>
-      <aside class="life-stack"><section class="life-card"><h2>Agenda <small>${esc(dateLabel(agendaDate))}</small></h2><ul>${agenda.map(eventRow).join('')||'<li class="life-empty">Nenhum compromisso neste dia.</li>'}</ul></section>
-      <section class="life-card life-progress"><h2>Progresso semanal</h2>${weeklyTasks.length ? `<strong>${Math.round(100 * weeklyDone / weeklyTasks.length)}%</strong><progress aria-label="Tarefas concluídas na semana" value="${weeklyDone}" max="${weeklyTasks.length}"></progress><small>${weeklyDone} de ${weeklyTasks.length} tarefas com data concluídas</small>` : '<p class="life-empty">Nenhuma tarefa com data nesta semana.</p>'}</section>
-      <details class="life-card"><summary>Disposição</summary><label for="today-energy">Como você está hoje?</label> <select id="today-energy"><option value="">Não informar</option>${['baixa','normal','alta'].map(v=>`<option ${state.energy===v?'selected':''}>${v}</option>`).join('')}</select><p>${state.energy==='baixa'?'Escolha uma ação essencial.':state.energy==='alta'?'Avance se houver tempo, sem criar novas obrigações.':''}</p></details><section class="life-card"><h2>Próximos compromissos</h2><ul>${upcoming.slice(0,5).map(eventRow).join('')||'<li class="life-empty">Nenhum compromisso futuro.</li>'}</ul>${upcoming.length>5?`<details><summary>Ver mais</summary><ul>${upcoming.slice(5).map(eventRow).join('')}</ul></details>`:''}</section>
-      ${conflicts.length?`<section class="life-card"><h2>Deslocamentos a verificar</h2><ul>${conflicts.map(c=>`<li>${esc(c)}</li>`).join('')}</ul></section>`:''}
-      <section class="life-card"><h2>Prazos</h2><ul>${deadlines.map(i=>`<li class="life-event"><span class="life-date">${esc(dateLabel(i.dueDate))}</span>${esc(i.title)}</li>`).join('')||'<li class="life-empty">Nenhum prazo registrado.</li>'}</ul></section>
-      <section class="life-card"><h2>Hábitos opcionais</h2><p class="life-empty">Cada dia começa independente.</p>${(Array.isArray(state.habitLabels)&&state.habitLabels.length===3?state.habitLabels:['Leitura','Movimento','Preparar para dormir']).map((h,n)=>`<div class="life-habit"><label><input type="checkbox" data-habit="${n}" ${state.habits?.[today]?.[n]?'checked':''} ${state.paused?.[n]?'disabled':''}> ${esc(h)}</label><button type="button" data-pause="${n}">${state.paused?.[n]?'Retomar':'Pausar'}</button></div>`).join('')}</section></aside></div>
-      <details class="life-card life-backup" ${items.length?'':'open'}><summary>Dados e transferência</summary><p>Dados locais neste navegador e endereço.</p><button id="export-data">Exportar JSON</button> <label>Importar JSON <input id="import-data" type="file" accept="application/json,.json"></label><div id="import-preview" aria-live="polite"></div>${localBackupAvailable ? `<p><label><input type="checkbox" id="enable-local-backup" ${localStorage.getItem(localBackupKey)==='1'?'checked':''}> Manter uma cópia atualizada no Docker</label></p><button type="button" id="download-local-backup">Baixar cópia do Docker</button><p id="local-backup-status" role="status">${esc(backupMessage)}</p>` : ''}</details><p id="today-message" role="status"></p>`;
-    root.querySelector('#new-task').onclick = () => {
-      root.querySelector('#quick-capture').open = true;
-      root.querySelector('#quick-form input[name="title"]').focus();
+  let agendaMode = 'today';
+  let taskFilter = 'all';
+  const energyModes = { baixa: 'Pra baixo', normal: 'Normal', alta: 'Motivado' };
+  const areas = ['Caixa de entrada','Faculdade','Financeiro e profissional','Vida pessoal','Projetos futuros'];
+  const dateLabel = d => d ? d.slice(8,10)+'/'+d.slice(5,7) : 'Sem data';
+  const getPlan = (state, today) => state.planDate === today || !state.planDate ? (state.priorities || []) : [];
+  const options = (values, selected) => values.map(([value,label]) => `<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(label)}</option>`).join('');
+  const calendarLink = item => item.date && !item.archived ? `<button type="button" data-calendar-item="${esc(item.id)}">Ver no calendário</button>` : '';
+
+  function editTask(item, projectId = '') {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'today-panel today-edit-dialog life-work-dialog';
+    dialog.setAttribute('aria-labelledby', 'task-editor-title');
+    const linkedProject = item?.projectId || projectId;
+    const projectOptions = projects.list().map(p=>[p.id,p.title]);
+    if (linkedProject && !projectOptions.some(([id]) => id === linkedProject)) projectOptions.push([linkedProject,'Projeto não disponível neste dispositivo']);
+    dialog.innerHTML = `<form><h2 id="task-editor-title">${item?'Editar tarefa':'Nova tarefa'}</h2>
+      <label>Título <input name="title" required maxlength="120" value="${esc(item?.title)}"></label>
+      <label>Área <select name="area">${options(areas.map(a=>[a,a]),item?.area||areas[0])}</select></label>
+      <label>Projeto <select name="projectId">${options([['','Sem projeto'],...projectOptions],linkedProject)}</select></label>
+      <div class="life-form-columns"><label>Execução <input name="date" type="date" value="${esc(item?.date)}"></label><label>Prazo <input name="dueDate" type="date" value="${esc(item?.dueDate)}"></label></div>
+      <label>Observações <textarea name="notes" maxlength="500">${esc(item?.notes)}</textarea></label>
+      ${projectId && !item ? '<label class="life-inline-label"><input name="next" type="checkbox" checked> Definir como próxima ação</label>' : ''}
+      <div class="life-actions"><button type="button" data-cancel>Cancelar</button><button class="life-primary">Salvar tarefa</button></div></form>`;
+    document.body.append(dialog);
+    const form = dialog.querySelector('form');
+    form.querySelector('[data-cancel]').onclick = () => dialog.close();
+    form.onsubmit = event => {
+      event.preventDefault();
+      const f = new FormData(form), title = f.get('title').trim(), items = bridge.getItems();
+      const current = item && items.find(i => i.id === item.id);
+      if (!title || !validDate(f.get('date')) || !validDate(f.get('dueDate'))) return;
+      if (item && !current) { alert('A tarefa não está mais disponível.'); return; }
+      const next = { ...(current || {id:crypto.randomUUID(),kind:'task',time:'',category:'other',done:false}), title,
+        date:f.get('date'),dueDate:f.get('dueDate'),area:f.get('area'),notes:f.get('notes').trim(),projectId:f.get('projectId') };
+      bridge.saveItems(current ? items.map(i => i.id === next.id ? next : i) : [...items,next]);
+      if (f.get('next') && next.projectId && projects.setNextTask({id:next.projectId},next.id)) projects.renderIfVisible();
+      dialog.close();
     };
-    root.querySelectorAll('[data-agenda-date]').forEach(button => {
-      button.onclick = () => {
-        agendaDate = button.dataset.agendaDate;
-        render();
-        root.querySelector('[data-agenda-date][aria-pressed="true"]').focus();
-      };
-    });
-    root.querySelector('#today-focus').onchange=e=>{state.focus=e.target.value;save(state)};
-    root.querySelector('#today-energy').onchange=e=>{state.energy=e.target.value;save(state);render()};
-    root.querySelector('#area-filter').onchange=e=>{state.area=e.target.value;save(state);render()};
-    root.querySelector('#toggle-archive').onclick=()=>{state.showArchived=!state.showArchived;save(state);render()};
-    root.querySelectorAll('[data-event-edit]').forEach(el=>el.onclick=()=>bridge.editItem(items.find(i=>i.id===el.dataset.eventEdit)));
-    root.querySelector('#quick-form').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);if(!f.get('title').trim())return;items.push({id:crypto.randomUUID(),kind:'task',title:f.get('title').trim(),date:f.get('date'),dueDate:f.get('dueDate'),area:f.get('area'),time:'',category:'other',notes:'',done:false});bridge.saveItems(items);};
-    root.querySelectorAll('[data-done]').forEach(el=>el.onchange=()=>{items.find(i=>i.id===el.dataset.done).done=el.checked;bridge.saveItems(items)});
-    root.querySelectorAll('[data-priority]').forEach(el=>el.onchange=()=>{let p=priorities.filter(id=>id!==el.dataset.priority);if(el.checked){if(p.length>=3){alert('Escolha no máximo três prioridades.');el.checked=false;return}p.push(el.dataset.priority)}state.priorities=p;save(state);render()});
-    root.querySelectorAll('[data-archive]').forEach(el=>el.onclick=()=>{const i=items.find(x=>x.id===el.dataset.archive);i.archived=!i.archived;if(i.archived){state.priorities=priorities.filter(id=>id!==i.id);save(state)}bridge.saveItems(items)});
-    root.querySelectorAll('[data-edit]').forEach(el=>el.onclick=()=>{
-      const item=items.find(x=>x.id===el.dataset.edit);
-      const dialog=document.createElement('dialog');
-      dialog.className='today-edit-dialog';
-      dialog.innerHTML=`<form method="dialog"><h2>Editar tarefa</h2><label>Título <input name="title" required maxlength="120" value="${esc(item.title)}"></label><label>Área <select name="area">${['Caixa de entrada','Faculdade','Financeiro e profissional','Vida pessoal','Projetos futuros'].map(a=>`<option ${a===(item.area||'Caixa de entrada')?'selected':''}>${a}</option>`).join('')}</select></label><label>Data de execução <input name="date" type="date" value="${esc(item.date)}"></label><label>Prazo <input name="dueDate" type="date" value="${esc(item.dueDate||'')}"></label><label>Observações <textarea name="notes" maxlength="500">${esc(item.notes||'')}</textarea></label><div><button value="cancel" formnovalidate>Cancelar</button> <button value="save">Salvar</button></div></form>`;
-      root.append(dialog);
-      dialog.addEventListener('close',()=>{if(dialog.returnValue==='save'){const f=new FormData(dialog.querySelector('form'));const title=f.get('title').trim();if(title && validDate(f.get('date')) && validDate(f.get('dueDate'))){Object.assign(item,{title,area:f.get('area'),date:f.get('date'),dueDate:f.get('dueDate'),notes:f.get('notes')});bridge.saveItems(items);}}dialog.remove()});
-      dialog.showModal();
-    });
-    root.querySelectorAll('[data-postpone]').forEach(el=>el.onclick=()=>{const i=items.find(x=>x.id===el.dataset.postpone);const v=prompt('Nova data de execução (AAAA-MM-DD; vazio para caixa de entrada):',i.date);if(v!==null){if(!validDate(v)){alert('Data inválida.');return}i.date=v;bridge.saveItems(items)}});
-    root.querySelectorAll('[data-habit]').forEach(el=>el.onchange=()=>{state.habits=state.habits||{};state.habits[today]=state.habits[today]||{};state.habits[today][el.dataset.habit]=el.checked;save(state)});
-    root.querySelectorAll('[data-pause]').forEach(el=>el.onclick=()=>{state.paused=state.paused||{};state.paused[el.dataset.pause]=!state.paused[el.dataset.pause];save(state);render()});
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    dialog.showModal();
+  }
+  window.lifeTaskEditor = editTask;
+
+  function render() {
+    const taskScroll = root.querySelector('.today-list')?.scrollTop ?? 0;
+    const agendaScroll = root.querySelector('.today-upcoming-list')?.scrollTop ?? 0;
+    const tasksOpen = root.querySelector('#today-tasks')?.open || false;
+    const habitsOpen = root.querySelector('#today-habits')?.open || false;
+    const transfersOpen = root.querySelector('.life-backup')?.open ?? false;
+    const state = read(), items = bridge.getItems(), today = day();
+    const tasks = items.filter(i => i.kind==='task');
+    const active = tasks.filter(i => !i.archived && !i.done);
+    const priorities = getPlan(state,today);
+    const selected = priorities.map(id=>tasks.find(i=>i.id===id && !i.archived)).filter(Boolean);
+    const focused = projects.focus();
+    const allProjects = projects.list();
+    const projectLink = item => { const project = allProjects.find(p=>p.id===item.projectId); return project ? `<button type="button" data-open-project="${esc(project.id)}">${esc(project.title)} ↗</button>` : ''; };
+    const urgent = item => !!item.dueDate && item.dueDate <= today;
+    const due = item => !item.dueDate ? '' : `<span class="${!item.done && urgent(item)?'life-warning':''}">${!item.done && item.dueDate===today?'Vence hoje':!item.done && item.dueDate<today?`Atrasada · ${dateLabel(item.dueDate)}`:`Prazo ${dateLabel(item.dueDate)}`}</span>`;
+    const available = active.filter(i => i.area !== 'Projetos futuros' && (!i.date || i.date<=today || urgent(i)));
+    const ordered = [...new Set([...available.filter(urgent).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)),...selected.filter(i=>!i.done),...available.filter(i=>i.date===today),...available])];
+    const energy = state.energyDate === today && Object.hasOwn(energyModes,state.energy) ? state.energy : 'normal';
+    const essential = ordered[0];
+    const candidate = i => i && available.includes(i) && !priorities.includes(i.id);
+    const extra = focused.map(projects.nextTask).find(candidate) || ordered.find(candidate);
+    const suggested = energy==='baixa' ? (essential?[essential]:[]) : energy==='alta' ? (extra?[extra]:[]) : ordered.filter(candidate).slice(0,Math.max(0,3-selected.length));
+    const sortEvents = (a,b) => (a.date||'9999').localeCompare(b.date||'9999') || (a.time||'99').localeCompare(b.time||'99') || a.title.localeCompare(b.title);
+    const events = items.filter(i=>i.kind!=='task' && !i.archived);
+    const agenda = events.filter(i=>agendaMode==='today'?i.date===today:!i.date || i.date>today).sort(sortEvents);
+    const eventRow = i => {
+      const conflict = i.date && i.departureTime && i.time && events.find(j=>j!==i && j.date===i.date && j.time && j.endTime && j.time<i.time && j.endTime>i.departureTime);
+      return `<li class="life-event"><span class="life-date">${esc(dateLabel(i.date))}<small>${esc(i.time||'—')}</small></span><div><strong>${esc(i.title)}</strong><small>${esc(i.confirmation||'a confirmar')}${i.endTime?' · até '+esc(i.endTime):''}${i.departureTime?' · saída às '+esc(i.departureTime):''}</small>${conflict?`<p class="life-warning">Possível conflito com ${esc(conflict.title)}.</p>`:''}${i.notes?`<small>${esc(i.notes)}</small>`:''}<div class="life-actions">${calendarLink(i)}<button data-event-edit="${esc(i.id)}">Editar</button></div></div></li>`;
+    };
+    const visible = tasks.filter(i => taskFilter==='archived'?i.archived:!i.archived && (taskFilter==='all' || (taskFilter==='today'?i.date===today:!i.date)))
+      .filter(i=>!state.area || (i.area||areas[0])===state.area)
+      .sort((a,b)=>Number(urgent(b))-Number(urgent(a))||Number(priorities.includes(b.id))-Number(priorities.includes(a.id)));
+    const taskRow = (i, plan=false) => `<li><label class="life-priority"><input type="checkbox" data-done="${esc(i.id)}" ${i.done?'checked':''}><span>${esc(i.title)}<small>${[!plan && i.date ? `Execução ${dateLabel(i.date)}` : '',due(i)].filter(Boolean).join(' · ')}</small></span></label>
+      ${!plan && i.notes?`<small>${esc(i.notes)}</small>`:''}<div class="life-actions">${projectLink(i)}${!i.archived?`<button data-plan-task="${esc(i.id)}" aria-pressed="${priorities.includes(i.id)}">${priorities.includes(i.id)?'Tirar do plano':'Adicionar ao plano'}</button><button data-edit="${esc(i.id)}">Editar</button><button data-postpone="${esc(i.id)}">Reagendar</button>`:''}${!plan?`${calendarLink(i)}<button data-archive="${esc(i.id)}">${i.archived?'Recuperar':'Arquivar'}</button>`:''}</div></li>`;
+    root.innerHTML = `<header class="life-hero"><h1>${esc(new Date(today+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}))}</h1><div class="life-actions"><button id="capture-idea">+ Capturar ideia</button><button id="new-task" class="life-primary">+ Nova tarefa</button></div></header>
+      <section class="life-focus"><label for="today-focus">Foco da semana</label><input id="today-focus" maxlength="200" value="${esc(state.focus||'')}" placeholder="Qual é o foco desta semana?"></section>
+      <div class="life-grid"><div class="life-stack">
+      <section class="life-card"><h2>Plano de hoje <small>${selected.filter(i=>i.done).length} de ${selected.length} concluídas</small></h2>
+      <div class="life-actions" role="group" aria-label="Como você está hoje?"><strong>Como você está hoje?</strong>${Object.entries(energyModes).map(([value,label])=>`<button data-energy="${value}" aria-pressed="${energy===value}" class="${energy===value?'life-primary':''}">${label}</button>`).join('')}</div>
+      <div class="life-plan-suggestion"><p>${energy==='baixa'?'Comece por uma ação essencial. As outras continuam no plano.':energy==='alta'?'Mantenha seu plano. Se sobrar energia, considere uma ação extra.':'Escolha até três prioridades que caibam no seu dia.'}</p>
+      ${suggested.map(i=>`<div class="life-actions"><strong>${esc(i.title)}</strong>${due(i)}${!priorities.includes(i.id)&&priorities.length<3?`<button data-plan-task="${esc(i.id)}">Adicionar ao plano</button>`:''}</div>`).join('')}
+      ${energy==='baixa' && essential ? `<form id="small-step" class="life-actions"><label>Primeiro passo <input name="step" maxlength="180" value="${esc(state.stepDate===today && state.stepTask===essential.id?state.step:'')}" placeholder="Qual é o menor passo?"></label><button>Salvar passo</button><span id="step-status" role="status"></span></form>`:''}</div>
+      ${active.some(i=>urgent(i)&&!priorities.includes(i.id)) ? '<p class="life-warning"><button id="review-due" type="button">Ver tarefas vencidas ou que vencem hoje</button></p>' : ''}
+      <ul class="life-plan-list">${selected.map(i=>taskRow(i,true)).join('')||'<li class="life-empty">Nenhuma prioridade escolhida para hoje.</li>'}</ul><button id="review-plan">Rever prioridades</button></section>
+      <details id="today-tasks" class="life-card" ${tasksOpen?'open':''}><summary>Tarefas · Ver todas as tarefas</summary><div class="life-fields"><label>Mostrar <select id="task-filter">${options([['all','Todas'],['today','Hoje'],['undated','Sem data'],['archived','Arquivadas']],taskFilter)}</select></label><label>Área <select id="area-filter">${options([['','Todas'],...areas.map(a=>[a,a])],state.area||'')}</select></label></div><ul class="today-list">${visible.map(i=>taskRow(i)).join('')||'<li class="life-empty">Nenhuma tarefa nesta lista.</li>'}</ul></details></div>
+      <aside class="life-stack"><section class="life-card"><h2 id="today-upcoming-title">Agenda <button id="today-open-calendar">Abrir calendário ↗</button></h2><div class="life-actions" role="group" aria-label="Intervalo da agenda"><button data-agenda-mode="today" aria-pressed="${agendaMode==='today'}" class="${agendaMode==='today'?'life-primary':''}">Hoje</button><button data-agenda-mode="upcoming" aria-pressed="${agendaMode==='upcoming'}" class="${agendaMode==='upcoming'?'life-primary':''}">Próximos dias</button></div><div class="today-upcoming-list" role="region" aria-labelledby="today-upcoming-title" ${agenda.length?'tabindex="0"':''}><ul>${agenda.map(eventRow).join('')||'<li class="life-empty">Nenhum compromisso neste intervalo.</li>'}</ul></div><details><summary>Outras visualizações</summary><div class="life-actions"><button id="today-open-studies">Planejamento de estudos</button><button id="today-open-tracking">Produtividade</button></div></details></section>
+      <section class="life-card"><h2>Retomar projeto <button data-open-project="">Ver portfólio ↗</button></h2>${focused.length?focused.map(p=>`<div class="life-resume"><strong>${esc(p.title)}</strong>${p.stage?` <small>· ${esc(p.stage)}</small>`:''}<p>${esc(p.resume || 'Nenhuma nota de retomada registrada.')}</p>${p.milestone?`<small>Próximo marco: ${esc(p.milestone)}</small>`:''}<div class="life-actions"><button data-open-project="${esc(p.id)}">Abrir projeto ↗</button></div></div>`).join(''):'<p class="life-empty">Fixe até três projetos no portfólio para lembrar onde parou.</p>'}</section>
+      <details id="today-habits" class="life-card" ${habitsOpen?'open':''}><summary>Hábitos opcionais</summary>${(Array.isArray(state.habitLabels)&&state.habitLabels.length===3?state.habitLabels:['Leitura','Movimento','Preparar para dormir']).map((h,n)=>`<div class="life-habit"><label><input type="checkbox" data-habit="${n}" ${state.habits?.[today]?.[n]?'checked':''} ${state.paused?.[n]?'disabled':''}> ${esc(h)}</label><button data-pause="${n}">${state.paused?.[n]?'Retomar':'Pausar'}</button></div>`).join('')}</details></aside></div>
+      <details class="life-card life-backup" ${transfersOpen?'open':''}><summary>Dados e transferência</summary><p>Projetos e ideias ficam neste navegador e no backup completo; não sincronizam automaticamente entre aparelhos.</p><button id="export-data">Exportar JSON</button> <label>Importar JSON <input id="import-data" type="file" accept="application/json,.json"></label><div id="import-preview" aria-live="polite"></div>${localBackupAvailable ? `<p><label><input type="checkbox" id="enable-local-backup" ${localStorage.getItem(localBackupKey)==='1'?'checked':''}> Manter uma cópia atualizada no Docker</label></p><button type="button" id="download-local-backup">Baixar cópia do Docker</button><p id="local-backup-status" role="status">${esc(backupMessage)}</p>`:''}</details>`;
+    root.querySelector('.today-list').scrollTop = taskScroll;
+    root.querySelector('.today-upcoming-list').scrollTop = agendaScroll;
+    const agendaDate = agendaMode==='upcoming' ? agenda.find(i=>i.date)?.date || today : today;
+    root.querySelector('#today-open-calendar').onclick = () => bridge.openCalendarDay(agendaDate);
+    root.querySelector('#today-open-studies').onclick = () => bridge.openStudyDay(agendaDate);
+    root.querySelector('#today-open-tracking').onclick = () => bridge.openTrackingDay(agendaDate);
+    root.querySelector('#capture-idea').onclick = () => projects.editIdea();
+    root.querySelector('#new-task').onclick = () => editTask();
+    const review = reset => { const area = root.querySelector('#today-tasks'); area.open = true; if (reset) { root.querySelector('.today-list').scrollTop=0; } area.querySelector('summary').focus(); };
+    root.querySelector('#review-plan').onclick = () => review(false);
+    root.querySelector('#review-due')?.addEventListener('click', () => { taskFilter='all'; const current=read(); current.area=''; save(current); render(); review(true); });
+    root.querySelector('#today-focus').onchange = e => { const current=read(); current.focus=e.target.value; save(current); };
+    root.querySelector('#task-filter').onchange = e => {taskFilter=e.target.value; root.querySelector('.today-list').scrollTop=0;render();root.querySelector('#task-filter').focus();};
+    root.querySelector('#area-filter').onchange = e => {const current=read();current.area=e.target.value;save(current);root.querySelector('.today-list').scrollTop=0;render();root.querySelector('#area-filter').focus();};
+    root.querySelector('#small-step')?.addEventListener('submit', e=>{e.preventDefault();const current=read();Object.assign(current,{step:new FormData(e.target).get('step').trim(),stepDate:today,stepTask:essential.id});save(current);root.querySelector('#step-status').textContent='Passo salvo.';});
+    root.querySelectorAll('[data-energy]').forEach(b=>b.onclick=()=>{const current=read();Object.assign(current,{energy:b.dataset.energy,energyDate:today});save(current);render();root.querySelector(`[data-energy="${b.dataset.energy}"]`).focus();});
+    root.querySelectorAll('[data-agenda-mode]').forEach(b=>b.onclick=()=>{agendaMode=b.dataset.agendaMode;root.querySelector('.today-upcoming-list').scrollTop=0;render();root.querySelector(`[data-agenda-mode="${agendaMode}"]`).focus();});
+    root.querySelectorAll('[data-open-project]').forEach(b=>b.onclick=()=>projects.open(b.dataset.openProject));
+    root.querySelectorAll('[data-calendar-item]').forEach(b=>b.onclick=()=>{const i=bridge.getItems().find(x=>x.id===b.dataset.calendarItem);if(i?.date)bridge.openCalendarDay(i.date,i.id);});
+    root.querySelectorAll('[data-event-edit]').forEach(b=>b.onclick=()=>{const i=bridge.getItems().find(x=>x.id===b.dataset.eventEdit);if(i)bridge.editItem(i);});
+    root.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const i=bridge.getItems().find(x=>x.id===b.dataset.edit);if(i)editTask(i);});
+    const changeItem = (id, props) => bridge.saveItems(bridge.getItems().map(i=>i.id===id?{...i,...props}:i));
+    root.querySelectorAll('[data-done]').forEach(el=>el.onchange=()=>changeItem(el.dataset.done,{done:el.checked}));
+    root.querySelectorAll('[data-plan-task]').forEach(b=>b.onclick=()=>{const current=read(), ids=getPlan(current,today), id=b.dataset.planTask;if(!ids.includes(id)&&ids.length>=3){alert('Escolha no máximo três ações no plano.');return;}current.planDate=today;current.priorities=ids.includes(id)?ids.filter(i=>i!==id):[...ids,id];save(current);render();});
+    root.querySelectorAll('[data-archive]').forEach(b=>b.onclick=()=>{const i=bridge.getItems().find(i=>i.id===b.dataset.archive);if(!i)return;const current=read();current.priorities=(current.priorities||[]).filter(id=>id!==i.id);save(current);changeItem(i.id,{archived:!i.archived});});
+    root.querySelectorAll('[data-postpone]').forEach(b=>b.onclick=()=>{const i=bridge.getItems().find(x=>x.id===b.dataset.postpone);if(!i)return;const v=prompt('Nova data de execução (AAAA-MM-DD; vazio para sem data). O prazo não será alterado.',i.date);if(v===null)return;if(!validDate(v)){alert('Data inválida.');return;} if(v!==today){const current=read();current.priorities=(current.priorities||[]).filter(id=>id!==i.id);save(current);}changeItem(i.id,{date:v});});
+    root.querySelectorAll('[data-habit]').forEach(el=>el.onchange=()=>{const current=read();current.habits=current.habits||{};current.habits[today]=current.habits[today]||{};current.habits[today][el.dataset.habit]=el.checked;save(current);});
+    root.querySelectorAll('[data-pause]').forEach(el=>el.onclick=()=>{const current=read();current.paused=current.paused||{};current.paused[el.dataset.pause]=!current.paused[el.dataset.pause];save(current);render();});
     if (itemQueue?.available) {
       const transfers = root.querySelector('.life-backup');
       transfers.insertAdjacentHTML('beforeend', `<p><label><input type="checkbox" id="enable-item-queue" ${itemQueue.enabled() ? 'checked' : ''}> Sincronizar itens com o Docker local</label></p><button type="button" id="item-queue-import" ${itemQueue.enabled() ? '' : 'disabled'}>Enviar itens existentes ao Docker</button><p id="item-queue-status" role="status">${esc(itemQueue.getStatus())}</p><div id="item-queue-conflict" ${itemQueue.hasConflict() ? '' : 'hidden'}><button type="button" id="item-queue-keep">Manter minhas alterações</button> <button type="button" id="item-queue-use-db" ${itemQueue.canUseDatabase() ? '' : 'disabled'}>Usar versão do banco</button></div>`);

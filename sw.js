@@ -1,5 +1,5 @@
-const CACHE = 'calendario-produtividade-v7';
-const files = ['./', './index.html', './styles.css', './app.js', './today.js', './offline-queue.js',
+const CACHE = 'calendario-produtividade-v14';
+const files = ['./', './index.html', './styles.css?v=14', './app.js?v=14', './today.js?v=14', './projects.js?v=14', './offline-queue.js?v=11',
   './manifest.webmanifest', './calendar-icon.png', './calendar-icon-large.png'];
 const allowed = new Set(files.map(path => new URL(path, self.registration.scope).href));
 
@@ -18,9 +18,21 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
-  if (event.request.method !== 'GET' || !allowed.has(event.request.url)) return;
+  const {request} = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  const page = request.mode === 'navigate' && [ './', './index.html' ]
+    .some(path => new URL(path, self.registration.scope).href === url.origin + url.pathname);
+  if (!page && !allowed.has(request.url)) return;
   event.respondWith((async () => {
-    const cache = await caches.open(CACHE);
-    return await cache.match(event.request) || fetch(event.request);
+    let response;
+    try {
+      response = await fetch(request, {cache: 'no-cache'});
+      if (response.status < 500) return response;
+    } catch {
+      // The application shell remains available when the server is offline.
+    }
+    const cached = await caches.match(page ? new URL('./', self.registration.scope).href : request, {cacheName: CACHE});
+    return cached || response || Response.error();
   })());
 });
