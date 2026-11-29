@@ -6,7 +6,7 @@
   const bridge = window.plannerBridge;
   const itemQueue = window.calendarItemQueue;
   const projects = window.lifeProjects;
-  const keys = ['weekly_planner_data','weekly_planner_history','calendar_events','weekly_planner_schedules','weekly_planner_week_start','weekly_planner_week_order','calendar_november_2026_tasks_imported','weekly_planner_october_2026_imported','life_today',projects.key];
+  const keys = ['weekly_planner_data','weekly_planner_history','calendar_events','weekly_planner_schedules','weekly_planner_week_start','weekly_planner_week_order','calendar_november_2026_tasks_imported','weekly_planner_october_2026_imported','life_today',projects.key,'study_week_template','study_daily_progress'];
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const day = (d = new Date()) => { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
   const read = () => { try { return JSON.parse(localStorage.getItem('life_today') || '{}'); } catch { return {}; } };
@@ -61,6 +61,24 @@
     if (!data || data.format !== 'produtividade' || data.version !== 1 || !data.storage || typeof data.storage !== 'object' || Array.isArray(data.storage)) throw Error('Formato ou versão inválida.');
     for (const [k,v] of Object.entries(data.storage)) if (!keys.includes(k) || typeof v !== 'string') throw Error('Campo de armazenamento inválido.');
     if (projects.key in data.storage) projects.validate(JSON.parse(data.storage[projects.key]));
+    const studyId = id => typeof id === 'string' && /^[\w-]{1,128}$/.test(id);
+    if ('study_week_template' in data.storage) {
+      const template = JSON.parse(data.storage.study_week_template);
+      const days = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
+      const ids = new Set();
+      const entry = (item, key) => {
+        if (!item || !studyId(item.id) || ids.has(item.id) || typeof item[key] !== 'string') return false;
+        ids.add(item.id);
+        return true;
+      };
+      if (!Array.isArray(template) || template.length !== 7 || !template.every((d,i) => d?.day === days[i] && Array.isArray(d.subjects)
+        && d.subjects.every(s => entry(s,'title') && Array.isArray(s.subtasks) && s.subtasks.every(t => entry(t,'text'))))) throw Error('Cronograma fixo inválido.');
+    }
+    if ('study_daily_progress' in data.storage) {
+      const progress = JSON.parse(data.storage.study_daily_progress);
+      if (!progress || typeof progress !== 'object' || Array.isArray(progress) || !Object.entries(progress).every(([date, ids]) =>
+        !!date && validDate(date) && Array.isArray(ids) && ids.every(studyId) && new Set(ids).size === ids.length)) throw Error('Progresso dos estudos inválido.');
+    }
     for (const k of ['weekly_planner_data','weekly_planner_history','calendar_events','weekly_planner_schedules','life_today']) if (k in data.storage) JSON.parse(data.storage[k]);
     for (const k of ['weekly_planner_history','weekly_planner_schedules','life_today']) if (k in data.storage) { const v=JSON.parse(data.storage[k]); if (!v || typeof v !== 'object' || Array.isArray(v)) throw Error('Estrutura inv?lida: '+k); }
     if ('weekly_planner_data' in data.storage && !Array.isArray(JSON.parse(data.storage.weekly_planner_data))) throw Error('Semana inv?lida.');
@@ -108,7 +126,7 @@
             const oldItems = JSON.parse(before.calendar_events || '[]');
             const ids = new Set(oldItems.map(i => i.id));
             next.calendar_events = JSON.stringify(oldItems.concat(incoming.filter(i => !ids.has(i.id))));
-            for (const k of ['weekly_planner_history','weekly_planner_schedules']) {
+            for (const k of ['weekly_planner_history','weekly_planner_schedules','study_daily_progress']) {
               if (k in data.storage) next[k] = JSON.stringify({...JSON.parse(data.storage[k]), ...JSON.parse(before[k] || '{}')});
             }
             if ('life_today' in data.storage) next.life_today = JSON.stringify({...JSON.parse(data.storage.life_today), ...JSON.parse(before.life_today || '{}')});
@@ -172,6 +190,22 @@
   }
   window.lifeTaskEditor = editTask;
 
+  function studiesCard(today) {
+    const subjects = bridge.getStudies(today);
+    const entries = subjects.flatMap(subject => subject.subtasks.length ? subject.subtasks : [subject]);
+    const completed = entries.filter(item => item.done).length;
+    const status = bridge.getDayStatus(today);
+    const checkbox = (item, label) => `<label class="life-priority"><input type="checkbox" data-study-check="${esc(item.id)}" ${item.done ? 'checked' : ''}><span>${esc(label)}</span></label>`;
+    return `<section class="life-card life-study-card" aria-labelledby="today-study-title">
+      <h2 id="today-study-title">Estudos de hoje <button type="button" id="today-open-studies">Editar cronograma ↗</button></h2>
+      ${entries.length ? `<p role="status">${completed} de ${entries.length} concluídos</p><progress aria-label="Progresso dos estudos de hoje" value="${completed}" max="${entries.length}"></progress>
+      <div class="life-study-subjects">${subjects.map(subject => `<article>${subject.subtasks.length
+        ? `<h3>${esc(subject.title.trim() || 'Matéria sem título')}</h3><ul>${subject.subtasks.map(topic => `<li>${checkbox(topic, topic.text.trim() || 'Subtópico sem descrição')}</li>`).join('')}</ul>`
+        : checkbox(subject, subject.title.trim() || 'Matéria sem título')}</article>`).join('')}</div>` : '<p class="life-empty">Nenhum estudo previsto no cronograma para hoje.</p>'}
+      <details ${status ? 'open' : ''}><summary>Status do dia (opcional)</summary><div class="life-actions" role="group" aria-label="Status na visão de produtividade">${[['v','Produtivo'],['r','Dia ruim'],['x','Inativo']].map(([value,label])=>`<button type="button" data-day-status="${value}" aria-pressed="${status===value}" class="${status===value?'life-primary':''}">${label}</button>`).join('')}</div></details>
+    </section>`;
+  }
+
   function render() {
     const taskScroll = root.querySelector('.today-list')?.scrollTop ?? 0;
     const agendaScroll = root.querySelector('.today-upcoming-list')?.scrollTop ?? 0;
@@ -209,6 +243,7 @@
       ${!plan && i.notes?`<small>${esc(i.notes)}</small>`:''}<div class="life-actions">${projectLink(i)}${!i.archived?`<button data-plan-task="${esc(i.id)}" aria-pressed="${priorities.includes(i.id)}">${priorities.includes(i.id)?'Tirar do plano':'Adicionar ao plano'}</button><button data-edit="${esc(i.id)}">Editar</button><button data-postpone="${esc(i.id)}">Reagendar</button>`:''}${!plan?`${calendarLink(i)}<button data-archive="${esc(i.id)}">${i.archived?'Recuperar':'Arquivar'}</button>`:''}</div></li>`;
     root.innerHTML = `<header class="life-hero"><h1>${esc(new Date(today+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}))}</h1><div class="life-actions"><button id="capture-idea">+ Capturar ideia</button><button id="new-task" class="life-primary">+ Nova tarefa</button></div></header>
       <section class="life-focus"><label for="today-focus">Foco da semana</label><input id="today-focus" maxlength="200" value="${esc(state.focus||'')}" placeholder="Qual é o foco desta semana?"></section>
+      ${studiesCard(today)}
       <div class="life-grid"><div class="life-stack">
       <section class="life-card"><h2>Plano de hoje <small>${selected.filter(i=>i.done).length} de ${selected.length} concluídas</small></h2>
       <div class="life-actions" role="group" aria-label="Como você está hoje?"><strong>Como você está hoje?</strong>${Object.entries(energyModes).map(([value,label])=>`<button data-energy="${value}" aria-pressed="${energy===value}" class="${energy===value?'life-primary':''}">${label}</button>`).join('')}</div>
@@ -218,7 +253,7 @@
       ${active.some(i=>urgent(i)&&!priorities.includes(i.id)) ? '<p class="life-warning"><button id="review-due" type="button">Ver tarefas vencidas ou que vencem hoje</button></p>' : ''}
       <ul class="life-plan-list">${selected.map(i=>taskRow(i,true)).join('')||'<li class="life-empty">Nenhuma prioridade escolhida para hoje.</li>'}</ul><button id="review-plan">Rever prioridades</button></section>
       <details id="today-tasks" class="life-card" ${tasksOpen?'open':''}><summary>Tarefas · Ver todas as tarefas</summary><div class="life-fields"><label>Mostrar <select id="task-filter">${options([['all','Todas'],['today','Hoje'],['undated','Sem data'],['archived','Arquivadas']],taskFilter)}</select></label><label>Área <select id="area-filter">${options([['','Todas'],...areas.map(a=>[a,a])],state.area||'')}</select></label></div><ul class="today-list">${visible.map(i=>taskRow(i)).join('')||'<li class="life-empty">Nenhuma tarefa nesta lista.</li>'}</ul></details></div>
-      <aside class="life-stack"><section class="life-card"><h2 id="today-upcoming-title">Agenda <button id="today-open-calendar">Abrir calendário ↗</button></h2><div class="life-actions" role="group" aria-label="Intervalo da agenda"><button data-agenda-mode="today" aria-pressed="${agendaMode==='today'}" class="${agendaMode==='today'?'life-primary':''}">Hoje</button><button data-agenda-mode="upcoming" aria-pressed="${agendaMode==='upcoming'}" class="${agendaMode==='upcoming'?'life-primary':''}">Próximos dias</button></div><div class="today-upcoming-list" role="region" aria-labelledby="today-upcoming-title" ${agenda.length?'tabindex="0"':''}><ul>${agenda.map(eventRow).join('')||'<li class="life-empty">Nenhum compromisso neste intervalo.</li>'}</ul></div><details><summary>Outras visualizações</summary><div class="life-actions"><button id="today-open-studies">Planejamento de estudos</button><button id="today-open-tracking">Produtividade</button></div></details></section>
+      <aside class="life-stack"><section class="life-card"><h2 id="today-upcoming-title">Agenda <button id="today-open-calendar">Abrir calendário ↗</button></h2><div class="life-actions" role="group" aria-label="Intervalo da agenda"><button data-agenda-mode="today" aria-pressed="${agendaMode==='today'}" class="${agendaMode==='today'?'life-primary':''}">Hoje</button><button data-agenda-mode="upcoming" aria-pressed="${agendaMode==='upcoming'}" class="${agendaMode==='upcoming'?'life-primary':''}">Próximos dias</button></div><div class="today-upcoming-list" role="region" aria-labelledby="today-upcoming-title" ${agenda.length?'tabindex="0"':''}><ul>${agenda.map(eventRow).join('')||'<li class="life-empty">Nenhum compromisso neste intervalo.</li>'}</ul></div><details><summary>Outras visualizações</summary><div class="life-actions"><button id="today-open-tracking">Produtividade</button></div></details></section>
       <section class="life-card"><h2>Retomar projeto <button data-open-project="">Ver portfólio ↗</button></h2>${focused.length?focused.map(p=>`<div class="life-resume"><strong>${esc(p.title)}</strong>${p.stage?` <small>· ${esc(p.stage)}</small>`:''}<p>${esc(p.resume || 'Nenhuma nota de retomada registrada.')}</p>${p.milestone?`<small>Próximo marco: ${esc(p.milestone)}</small>`:''}<div class="life-actions"><button data-open-project="${esc(p.id)}">Abrir projeto ↗</button></div></div>`).join(''):'<p class="life-empty">Fixe até três projetos no portfólio para lembrar onde parou.</p>'}</section>
       <details id="today-habits" class="life-card" ${habitsOpen?'open':''}><summary>Hábitos opcionais</summary>${(Array.isArray(state.habitLabels)&&state.habitLabels.length===3?state.habitLabels:['Leitura','Movimento','Preparar para dormir']).map((h,n)=>`<div class="life-habit"><label><input type="checkbox" data-habit="${n}" ${state.habits?.[today]?.[n]?'checked':''} ${state.paused?.[n]?'disabled':''}> ${esc(h)}</label><button data-pause="${n}">${state.paused?.[n]?'Retomar':'Pausar'}</button></div>`).join('')}</details></aside></div>
       <details class="life-card life-backup" ${transfersOpen?'open':''}><summary>Dados e transferência</summary><p>Projetos e ideias ficam neste navegador e no backup completo; não sincronizam automaticamente entre aparelhos.</p><button id="export-data">Exportar JSON</button> <label>Importar JSON <input id="import-data" type="file" accept="application/json,.json"></label><div id="import-preview" aria-live="polite"></div>${localBackupAvailable ? `<p><label><input type="checkbox" id="enable-local-backup" ${localStorage.getItem(localBackupKey)==='1'?'checked':''}> Manter uma cópia atualizada no Docker</label></p><button type="button" id="download-local-backup">Baixar cópia do Docker</button><p id="local-backup-status" role="status">${esc(backupMessage)}</p>`:''}</details>`;
@@ -226,7 +261,21 @@
     root.querySelector('.today-upcoming-list').scrollTop = agendaScroll;
     const agendaDate = agendaMode==='upcoming' ? agenda.find(i=>i.date)?.date || today : today;
     root.querySelector('#today-open-calendar').onclick = () => bridge.openCalendarDay(agendaDate);
-    root.querySelector('#today-open-studies').onclick = () => bridge.openStudyDay(agendaDate);
+    root.querySelector('#today-open-studies').onclick = () => bridge.openStudyDay(today);
+    root.querySelectorAll('[data-study-check]').forEach(input => input.onchange = () => {
+      try { bridge.trackStudy(today,input.dataset.studyCheck,input.checked); }
+      catch { alert('Não foi possível salvar o progresso dos estudos.'); }
+      render();
+      root.querySelector(`[data-study-check="${CSS.escape(input.dataset.studyCheck)}"]`)?.focus();
+    });
+    root.querySelectorAll('[data-day-status]').forEach(button => button.onclick = () => {
+      try { bridge.setDayStatus(today,button.dataset.dayStatus); }
+      catch { alert('Não foi possível salvar o status do dia.'); }
+      render();
+      const next = root.querySelector(`[data-day-status="${button.dataset.dayStatus}"]`);
+      next.closest('details').open = true;
+      next.focus();
+    });
     root.querySelector('#today-open-tracking').onclick = () => bridge.openTrackingDay(agendaDate);
     root.querySelector('#capture-idea').onclick = () => projects.editIdea();
     root.querySelector('#new-task').onclick = () => editTask();

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>App de Produtividade Beta</title>
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=15">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#141820">
 </head>
@@ -35,43 +35,8 @@
     <section id="today-view" class="today-panel" aria-label="Hoje"></section>
     <section id="projects-view" class="today-panel projects-panel" aria-label="Projetos" hidden></section>
     <section class="view-panel" id="weekly-view" aria-label="Planejamento de estudos" hidden>
-      <div class="weekly-view-toolbar">
-        <div class="weekly-week-controls" aria-label="Selecionar semana do planejamento">
-          <button class="calendar-control-button" id="previous-week" type="button" aria-label="Semana anterior" title="Semana anterior">‹</button>
-          <label for="weekly-date-picker">Semana de</label>
-          <input id="weekly-date-picker" type="date">
-          <span class="weekly-week-label" id="weekly-week-label"></span>
-          <button class="calendar-control-button" id="next-week" type="button" aria-label="Próxima semana" title="Próxima semana">›</button>
-          <button class="calendar-control-button calendar-control-today" id="current-week" type="button">Esta semana</button>
-        </div>
-        <button class="view-action-button" id="return-to-calendar" type="button">← Voltar ao calendário</button>
-      </div>
+      <p class="weekly-template-intro">Este cronograma se repete toda semana. Edite matérias e subtópicos aqui e marque o que estudou na tela Hoje.</p>
       <nav id="weekly-day-links" class="weekly-day-links" aria-label="Ir para um dia da semana"></nav>
-      <details class="weekly-range-disclosure">
-      <summary id="weekly-range-title">Gerenciar cronograma por intervalo</summary>
-      <section class="weekly-range-controls" aria-labelledby="weekly-range-title">
-        <div class="weekly-range-heading">
-          <p>Escolha um intervalo de semanas completas, de domingo a sábado. Repetir usa como modelo o cronograma da semana selecionada. Limpar remove as atividades do intervalo, mas mantém os status dos dias.</p>
-        </div>
-        <div class="weekly-range-actions">
-          <div class="weekly-range-dates">
-            <label class="weekly-range-date-field" for="weekly-range-start">
-              <span>Domingo inicial</span>
-              <input id="weekly-range-start" type="date">
-            </label>
-            <label class="weekly-range-date-field" for="weekly-range-end">
-              <span>Sábado final</span>
-              <input id="weekly-range-end" type="date">
-            </label>
-          </div>
-          <div class="weekly-range-buttons">
-            <button class="view-action-button" id="apply-weekly-range" type="button">Repetir cronograma</button>
-            <button class="weekly-range-clear-button" id="clear-weekly-range" type="button">Limpar cronogramas</button>
-          </div>
-        </div>
-        <span class="weekly-range-feedback" id="weekly-range-feedback" role="status" aria-live="polite"></span>
-      </section>
-      </details>
       <main class="weekly-grid" id="weekly-grid"></main>
     </section>
 
@@ -206,8 +171,8 @@
   </div>
 
   <script src="offline-queue.js?v=11"></script>
-  <script src="app.js?v=14"></script>
-  <script src="projects.js?v=14"></script>
-  <script src="today.js?v=14"></script>
+  <script src="app.js?v=15"></script>
+  <script src="projects.js?v=15"></script>
+  <script src="today.js?v=15"></script>
 </body>
 </html>

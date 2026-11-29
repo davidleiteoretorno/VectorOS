@@ -1,7 +1,5 @@
     const DAYS_OF_WEEK = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
 
-    const initialWeekData = DAYS_OF_WEEK.map(day => ({ day, status: "", subjects: [] }));
-
     const VALID_STATUSES = ["v", "r", "x"];
     const EVENT_CATEGORIES = {
       exam: "Prova",
@@ -35,9 +33,6 @@
     }
 
     let today = new Date();
-    let currentWeekStart = getWeekStart(today);
-    let currentWeekStartKey = toDateKey(currentWeekStart);
-    let highlightedWeeklyDateKey = toDateKey(today);
     let selectedMonth = new Date(today.getFullYear(), today.getMonth(), 1, 12);
     let selectedYear = today.getFullYear();
     let calendarMode = 'agenda';
@@ -52,112 +47,68 @@
       selectedMonth = new Date(date.getFullYear(), date.getMonth(), 1, 12);
       selectedYear = date.getFullYear();
     }
-    let legacyWeekData = JSON.parse(localStorage.getItem('weekly_planner_data')) || initialWeekData;
+    const legacyWeekData = JSON.parse(localStorage.getItem('weekly_planner_data')) || [];
     let productivityHistory = JSON.parse(localStorage.getItem('weekly_planner_history')) || {};
     let calendarEvents = JSON.parse(localStorage.getItem('calendar_events')) || [];
-    let weeklySchedules = JSON.parse(localStorage.getItem('weekly_planner_schedules')) || {};
-    const savedWeekStart = localStorage.getItem('weekly_planner_week_start');
-    const savedWeekOrder = localStorage.getItem('weekly_planner_week_order');
-    const usesLegacyMondayOrder = savedWeekOrder !== "sunday-first";
+    const weeklySchedules = JSON.parse(localStorage.getItem('weekly_planner_schedules')) || {};
+    const currentWeekKey = toDateKey(getWeekStart(today));
+    const historicWeeks = Object.keys(weeklySchedules).filter(key => key <= currentWeekKey).sort().reverse();
+    const hasStudies = week => Array.isArray(week) && week.some(day => day.subjects?.length);
+    const sourceWeek = hasStudies(weeklySchedules[currentWeekKey]) ? weeklySchedules[currentWeekKey]
+      : hasStudies(legacyWeekData) ? legacyWeekData
+      : weeklySchedules[historicWeeks.find(key => hasStudies(weeklySchedules[key]))] || [];
+    const studyTemplateKey = 'study_week_template';
+    const studyProgressKey = 'study_daily_progress';
+    const legacyId = (day, subject, topic) => `legacy-${day}-${subject}${topic === undefined ? '' : '-'+topic}`;
+    const savedStudyTemplate = localStorage.getItem(studyTemplateKey);
+    const weekData = JSON.parse(savedStudyTemplate) || DAYS_OF_WEEK.map((day, dayIdx) => ({
+      day, subjects: (sourceWeek.find(row => row.day === day)?.subjects || []).map((subject, subjectIdx) => ({
+        id: legacyId(dayIdx, subjectIdx), title: subject.title,
+        subtasks: subject.subtasks.map((topic, topicIdx) => ({id:legacyId(dayIdx, subjectIdx, topicIdx), text:topic.text}))
+      }))
+    }));
+    if (!savedStudyTemplate && hasStudies(sourceWeek)) {
+      try { localStorage.setItem(studyTemplateKey, JSON.stringify(weekData)); }
+      catch (error) { console.warn('Não foi possível gravar o modelo de estudos migrado:', error); }
+    }
+    let selectedWeekday = today.getDay();
 
-    if (savedWeekStart && (savedWeekStart !== currentWeekStartKey || usesLegacyMondayOrder)) {
-      const previousWeekStart = fromDateKey(savedWeekStart);
-      legacyWeekData.forEach(dayObj => {
-        const dayIdx = DAYS_OF_WEEK.indexOf(dayObj.day);
-        const statusDate = toDateKey(addDays(previousWeekStart, dayIdx));
-        if (VALID_STATUSES.includes(dayObj.status)) {
-          productivityHistory[statusDate] = dayObj.status;
-        }
-      });
+    function saveStudyTemplate() {
+      localStorage.setItem(studyTemplateKey, JSON.stringify(weekData));
+      window.renderToday?.();
+      if (calendarMode === 'productivity') renderCalendar();
     }
 
-    legacyWeekData.sort((dayA, dayB) => DAYS_OF_WEEK.indexOf(dayA.day) - DAYS_OF_WEEK.indexOf(dayB.day));
-    const legacyScheduleWeekKey = savedWeekStart || currentWeekStartKey;
-    if (!Object.prototype.hasOwnProperty.call(weeklySchedules, legacyScheduleWeekKey)) {
-      weeklySchedules[legacyScheduleWeekKey] = legacyWeekData.map(dayObj => ({
-        day: dayObj.day,
-        subjects: dayObj.subjects
+    function getStudies(dateKey, progress = JSON.parse(localStorage.getItem(studyProgressKey)) || {}) {
+      const date = fromDateKey(dateKey);
+      const subjects = weekData[date.getDay()].subjects;
+      const done = progress[dateKey] || [];
+      return subjects.map(subject => ({
+        ...subject, done: done.includes(subject.id),
+        subtasks: subject.subtasks.map(topic => ({...topic, done:done.includes(topic.id)}))
       }));
-      if (!savedWeekStart || savedWeekStart === currentWeekStartKey) {
-        legacyWeekData.forEach((dayObj, dayIdx) => {
-          const dateKey = toDateKey(addDays(currentWeekStart, dayIdx));
-          if (VALID_STATUSES.includes(productivityHistory[dateKey])) {
-            dayObj.status = productivityHistory[dateKey];
-          } else if (VALID_STATUSES.includes(dayObj.status)) {
-            productivityHistory[dateKey] = dayObj.status;
-          }
-        });
+    }
+
+    function trackStudy(dateKey, id, checked) {
+      if (dateKey !== toDateKey(new Date()) || !getStudies(dateKey).some(subject => subject.subtasks.length
+        ? subject.subtasks.some(topic => topic.id === id) : subject.id === id)) return false;
+      const progress = JSON.parse(localStorage.getItem(studyProgressKey)) || {};
+      const day = new Set(progress[dateKey] || []);
+      if (checked) day.add(id); else day.delete(id);
+      if (day.size) progress[dateKey] = [...day]; else delete progress[dateKey];
+      localStorage.setItem(studyProgressKey, JSON.stringify(progress));
+      if (calendarMode === 'productivity') renderCalendar();
+      return true;
+    }
+
+    function studyPlanForDate(date) {
+      const dateKey = toDateKey(date);
+      const progress = JSON.parse(localStorage.getItem(studyProgressKey)) || {};
+      if (dateKey < toDateKey(today) && !Object.hasOwn(progress, dateKey)) {
+        return weeklySchedules[toDateKey(getWeekStart(date))]?.find(day => day.day === DAYS_OF_WEEK[date.getDay()]);
       }
+      return {subjects: getStudies(dateKey, progress)};
     }
-
-
-
-    let selectedWeekStart = currentWeekStart;
-    let selectedWeekStartKey = currentWeekStartKey;
-    let weekData = [];
-
-    function createEmptyWeekData() {
-      return DAYS_OF_WEEK.map(day => ({ day, status: "", subjects: [] }));
-    }
-
-    function loadWeekDataForStart(date, highlightedDate = null) {
-      selectedWeekStart = getWeekStart(date);
-      selectedWeekStartKey = toDateKey(selectedWeekStart);
-      highlightedWeeklyDateKey = highlightedDate
-        ? toDateKey(highlightedDate)
-        : (toDateKey(today) >= selectedWeekStartKey
-          && toDateKey(today) <= toDateKey(addDays(selectedWeekStart, 6))
-          ? toDateKey(today)
-          : null);
-      document.getElementById('weekly-range-start').value = selectedWeekStartKey;
-      document.getElementById('weekly-range-end').value = "";
-      document.getElementById('weekly-range-feedback').textContent = "";
-      const savedSchedule = weeklySchedules[selectedWeekStartKey];
-      const scheduleByDay = new Map((savedSchedule || []).map(day => [day.day, day]));
-
-      weekData = DAYS_OF_WEEK.map((day, dayIdx) => {
-        const dateKey = toDateKey(addDays(selectedWeekStart, dayIdx));
-        const schedule = scheduleByDay.get(day);
-        return {
-          day,
-          status: VALID_STATUSES.includes(productivityHistory[dateKey])
-            ? productivityHistory[dateKey]
-            : "",
-          subjects: schedule ? schedule.subjects : []
-        };
-      });
-
-      renderWeeklyGrid();
-      return selectedWeekStart;
-    }
-
-    localStorage.setItem('weekly_planner_week_start', currentWeekStartKey);
-    localStorage.setItem('weekly_planner_week_order', "sunday-first");
-
-    function syncSelectedWeekToHistory() {
-      weekData.forEach((dayObj, dayIdx) => {
-        const statusDate = toDateKey(addDays(selectedWeekStart, dayIdx));
-        if (VALID_STATUSES.includes(dayObj.status)) {
-          productivityHistory[statusDate] = dayObj.status;
-        } else {
-          delete productivityHistory[statusDate];
-        }
-      });
-    }
-
-    function saveWeekData() {
-      syncSelectedWeekToHistory();
-      weeklySchedules[selectedWeekStartKey] = weekData.map(dayObj => ({
-        day: dayObj.day,
-        subjects: dayObj.subjects
-      }));
-      localStorage.setItem('weekly_planner_schedules', JSON.stringify(weeklySchedules));
-      localStorage.setItem('weekly_planner_data', JSON.stringify(weekData));
-      localStorage.setItem('weekly_planner_history', JSON.stringify(productivityHistory));
-    }
-
-    loadWeekDataForStart(currentWeekStart);
-    saveWeekData();
 
     function refreshCalendarDate() {
       const currentDate = new Date();
@@ -165,23 +116,7 @@
         return;
       }
 
-      const previousWeekStart = currentWeekStart;
-      const previousWeekStartKey = currentWeekStartKey;
       const wasShowingToday = selectedDateKey === toDateKey(today);
-      const nextWeekStart = getWeekStart(currentDate);
-      const nextWeekStartKey = toDateKey(nextWeekStart);
-
-      if (nextWeekStartKey !== previousWeekStartKey) {
-        saveWeekData();
-
-        currentWeekStart = nextWeekStart;
-        currentWeekStartKey = nextWeekStartKey;
-        localStorage.setItem('weekly_planner_week_start', currentWeekStartKey);
-        if (selectedWeekStartKey === toDateKey(previousWeekStart)) {
-          loadWeekDataForStart(currentWeekStart);
-        }
-      }
-
       today = currentDate;
       if (wasShowingToday && calendarRange !== 'period') {
         selectCalendarDay(toDateKey(today));
@@ -200,70 +135,17 @@
     function renderWeeklyGrid() {
       const grid = document.getElementById('weekly-grid');
       grid.innerHTML = '';
-      const selectedWeekEnd = addDays(selectedWeekStart, 6);
-      const formatWeekDate = date => date.toLocaleDateString("pt-BR", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric"
-      });
-      document.getElementById('weekly-date-picker').value = selectedWeekStartKey;
-      document.getElementById('weekly-week-label').textContent = `até ${formatWeekDate(selectedWeekEnd)}`;
-      document.getElementById('weekly-day-links').innerHTML = weekData.map((day, index) => {
-        const date = addDays(selectedWeekStart, index);
-        const weekday = date.toLocaleDateString('pt-BR', {weekday: 'short'}).replace('.', '');
-        const isToday = toDateKey(date) === toDateKey(today);
-        return `<button type="button" data-weekly-jump="${index}" aria-label="${escapeHtml(day.day)}, ${formatWeekDate(date)}" aria-pressed="${toDateKey(date) === highlightedWeeklyDateKey}" ${isToday ? 'aria-current="date"' : ''}><small>${weekday}</small><strong>${date.getDate()}</strong></button>`;
-      }).join('');
+      document.getElementById('weekly-day-links').innerHTML = weekData.map((day, index) =>
+        `<button type="button" data-weekly-jump="${index}" aria-label="${day.day}" aria-pressed="${index === selectedWeekday}"><strong>${['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'][index]}</strong></button>`
+      ).join('');
       weekData.forEach((dayObj, dayIdx) => {
         const card = document.createElement('div');
         card.id = `weekly-day-${dayIdx}`;
         card.tabIndex = -1;
-        const dayDate = addDays(selectedWeekStart, dayIdx);
-        const dayDateKey = toDateKey(dayDate);
-        const isToday = dayDateKey === toDateKey(today);
-        const isSelectedDate = dayDateKey === highlightedWeeklyDateKey;
-        card.className = `day-card${isToday ? ' is-today' : ''}${isSelectedDate ? ' is-selected-date' : ''}`;
-        const dateLabel = isToday
-          ? `<span class="day-date is-today">Hoje</span>`
-          : `<span class="day-date">${dayDate.toLocaleDateString("pt-BR", {
-              day: "2-digit",
-              month: "2-digit"
-            })}</span>`;
-        const dayItems = calendarEvents
-          .filter(item => !item.archived && item.date === dayDateKey
-            && (item.kind === "task" || item.kind === "appointment"))
-          .sort((a, b) => (a.time || "").localeCompare(b.time || "") || a.title.localeCompare(b.title));
-        const dayItemsHtml = dayItems.length
-          ? `<section class="day-planning-items" aria-label="Tarefas e compromissos">
-              <h4 class="day-planning-title">Tarefas e compromissos</h4>
-              ${dayItems.map(item => item.kind === "task"
-                ? `<div class="day-planning-item day-planning-task${item.done ? " is-completed" : ""}">
-                    <label class="day-planning-task-label">
-                      <input type="checkbox" data-toggle-planning-task="${escapeHtml(item.id)}" ${item.done ? "checked" : ""}>
-                      <span>${escapeHtml(item.title)}</span>
-                    </label>
-                    <div class="day-planning-item-actions">
-                      <button class="day-planning-item-action" type="button" data-edit-planning-item="${escapeHtml(item.id)}" aria-label="Editar tarefa ${escapeHtml(item.title)}" title="Editar">✎</button>
-                      <button class="day-planning-item-action" type="button" data-delete-planning-item="${escapeHtml(item.id)}" aria-label="Excluir tarefa ${escapeHtml(item.title)}" title="Excluir">×</button>
-                    </div>
-                  </div>`
-                : `<div class="day-planning-item day-planning-appointment">
-                    <span class="day-planning-item-time">${item.time ? `${escapeHtml(item.time)} · ` : ""}</span>
-                    <span class="day-planning-item-name">${escapeHtml(item.title)}</span>
-                    <div class="day-planning-item-actions">
-                      <button class="day-planning-item-action" type="button" data-edit-planning-item="${escapeHtml(item.id)}" aria-label="Editar compromisso ${escapeHtml(item.title)}" title="Editar">✎</button>
-                      <button class="day-planning-item-action" type="button" data-delete-planning-item="${escapeHtml(item.id)}" aria-label="Excluir compromisso ${escapeHtml(item.title)}" title="Excluir">×</button>
-                    </div>
-                  </div>`
-              ).join("")}
-            </section>`
-          : "";
-
-        // Cabeçalho do Dia
+        card.className = `day-card${dayIdx === selectedWeekday ? ' is-selected-date' : ''}`;
         let html = `
           <div class="day-header">
             <h3 class="day-title">${dayObj.day}</h3>
-            ${dateLabel}
           </div>
           <div class="subjects-container" id="subjects-day-${dayIdx}">
         `;
@@ -282,8 +164,7 @@
           // Subtópicos
           subj.subtasks.forEach((sub, subIdx) => {
             html += `
-              <div class="subtask-item ${sub.done ? 'completed' : ''}">
-                <input type="checkbox" class="subtask-checkbox" ${sub.done ? 'checked' : ''} onchange="toggleSubtask(${dayIdx}, ${subjIdx}, ${subIdx})">
+              <div class="subtask-item">
                 <input type="text" class="subtask-text-input" value="${escapeHtml(sub.text)}" onchange="updateSubtaskText(${dayIdx}, ${subjIdx}, ${subIdx}, this.value)" placeholder="Descreva o subtópico...">
                 <button class="btn-remove-subtask" onclick="removeSubtask(${dayIdx}, ${subjIdx}, ${subIdx})" title="Remover Subtópico">&times;</button>
               </div>
@@ -303,26 +184,6 @@
         if (dayObj.subjects.length < 5) {
           html += `<button class="btn-add-main-subject" onclick="addSubject(${dayIdx})">+ Adicionar Tópico Principal</button>`;
         }
-
-        html += `
-          ${dayItemsHtml}
-          <div class="day-planning-add-actions">
-            <button class="btn-add-planning-item" type="button" data-add-planning-item="task" data-planning-date="${dayDateKey}">+ Adicionar tarefa</button>
-            <button class="btn-add-planning-item" type="button" data-add-planning-item="appointment" data-planning-date="${dayDateKey}">+ Adicionar compromisso</button>
-          </div>
-        `;
-
-        // Seletor Circular de Status do Dia
-        html += `
-          <div class="status-circles-container">
-            <span class="status-label">Status do Dia</span>
-            <div class="status-circles">
-              <button class="circle-btn circle-v ${dayObj.status === 'v' ? 'active' : ''}" onclick="setStatus(${dayIdx}, 'v')" ${isToday ? '' : 'disabled'} aria-label="Marcar dia como positivo" title="${isToday ? 'Status de hoje' : 'Somente o status de hoje pode ser alterado'}">V</button>
-              <button class="circle-btn circle-r ${dayObj.status === 'r' ? 'active' : ''}" onclick="setStatus(${dayIdx}, 'r')" ${isToday ? '' : 'disabled'} aria-label="Marcar dia como ruim" title="${isToday ? 'Status de hoje' : 'Somente o status de hoje pode ser alterado'}">R</button>
-              <button class="circle-btn circle-x ${dayObj.status === 'x' ? 'active' : ''}" onclick="setStatus(${dayIdx}, 'x')" ${isToday ? '' : 'disabled'} aria-label="Marcar dia como inativo" title="${isToday ? 'Status de hoje' : 'Somente o status de hoje pode ser alterado'}">X</button>
-            </div>
-          </div>
-        `;
 
         card.innerHTML = html;
         grid.appendChild(card);
@@ -394,7 +255,7 @@
     document.getElementById('weekly-day-links').addEventListener('click', event => {
       const button = event.target.closest('[data-weekly-jump]');
       if (!button) return;
-      highlightedWeeklyDateKey = toDateKey(addDays(selectedWeekStart, Number(button.dataset.weeklyJump)));
+      selectedWeekday = Number(button.dataset.weeklyJump);
       document.querySelectorAll('[data-weekly-jump]').forEach(link => {
         link.setAttribute('aria-pressed', String(link === button));
       });
@@ -619,8 +480,7 @@
         const todayClass = dateKey === toDateKey(today) ? " is-today" : "";
         const selectedClass = dateKey === selectedDateKey ? " is-selected" : "";
         const futureClass = dateKey > toDateKey(today) ? " is-future" : "";
-        const weekSchedule = weeklySchedules[toDateKey(getWeekStart(date))] || [];
-        const dayPlan = weekSchedule.find(day => day.day === DAYS_OF_WEEK[date.getDay()]);
+        const dayPlan = studyPlanForDate(date);
         const hasPlannedActivities = Boolean(dayPlan && dayPlan.subjects.length > 0);
         const dateEvents = calendarEvents.filter(item => !item.archived && item.date === dateKey);
         const hasPlanningItems = dateEvents.some(item => item.kind === "task" || item.kind === "appointment");
@@ -669,10 +529,7 @@
         month: "long",
         year: "numeric"
       });
-      const dayIndex = date.getDay();
-      const dateWeekKey = toDateKey(getWeekStart(date));
-      const dateWeekSchedule = weeklySchedules[dateWeekKey] || [];
-      const dayPlan = dateWeekSchedule.find(day => day.day === DAYS_OF_WEEK[dayIndex]);
+      const dayPlan = studyPlanForDate(date);
       const status = productivityHistory[selectedDateKey];
       const statusLabel = {
         v: "V · Produtivo",
@@ -720,7 +577,7 @@
         <h4 class="day-details-section-title">Tarefas, compromissos e eventos</h4>
         ${dateItemsHtml}
         <div class="day-details-actions">
-          <button class="view-action-button" type="button" id="edit-selected-day">Editar planejamento desta semana →</button>
+          <button class="view-action-button" type="button" id="edit-selected-day">Editar cronograma semanal →</button>
         </div>
       `;
     }
@@ -733,9 +590,7 @@
         month: "long",
         year: "numeric"
       });
-      const dayIndex = date.getDay();
-      const schedule = weeklySchedules[toDateKey(getWeekStart(date))] || [];
-      const dayPlan = schedule.find(day => day.day === DAYS_OF_WEEK[dayIndex]);
+      const dayPlan = studyPlanForDate(date);
       const status = productivityHistory[dateKey];
       const statusLabel = {
         v: "V · Produtivo",
@@ -1090,47 +945,6 @@
       if (!dayCell?.contains(document.activeElement)) dayCell?.querySelector('.events-day-add')?.focus();
     });
 
-    document.getElementById('weekly-grid').addEventListener('click', event => {
-      const addButton = event.target.closest('[data-add-planning-item]');
-      if (addButton) {
-        openPlanningItemDialog(addButton.dataset.planningDate, addButton.dataset.addPlanningItem);
-        return;
-      }
-
-      const editButton = event.target.closest('[data-edit-planning-item]');
-      if (editButton) {
-        const planningItem = calendarEvents.find(item => item.id === editButton.dataset.editPlanningItem);
-        if (planningItem) {
-          openPlanningItemDialog(planningItem.date, planningItem.kind, planningItem);
-        }
-        return;
-      }
-
-      const deleteButton = event.target.closest('[data-delete-planning-item]');
-      if (deleteButton) {
-        const planningItem = calendarEvents.find(item => item.id === deleteButton.dataset.deletePlanningItem);
-        if (!planningItem || !window.confirm(`Excluir "${planningItem.title}"?`)) {
-          return;
-        }
-        calendarEvents = calendarEvents.filter(item => item.id !== planningItem.id);
-        saveCalendarEvents();
-      }
-    });
-
-    document.getElementById('weekly-grid').addEventListener('change', event => {
-      const checkbox = event.target.closest('[data-toggle-planning-task]');
-      if (!checkbox) {
-        return;
-      }
-
-      const planningItem = calendarEvents.find(item => item.id === checkbox.dataset.togglePlanningTask);
-      if (!planningItem || planningItem.kind !== "task") {
-        return;
-      }
-      planningItem.done = checkbox.checked;
-      saveCalendarEvents();
-    });
-
     const eventsCalendarScroll = document.getElementById('events-calendar-scroll');
     let activeEventsCalendarDrag = null;
     let suppressNextEventsCalendarClick = false;
@@ -1263,191 +1077,6 @@
       document.getElementById('event-dialog').close();
     });
 
-    document.getElementById('previous-week').addEventListener('click', () => {
-      loadWeekDataForStart(addDays(selectedWeekStart, -7));
-    });
-
-    document.getElementById('next-week').addEventListener('click', () => {
-      loadWeekDataForStart(addDays(selectedWeekStart, 7));
-    });
-
-    document.getElementById('current-week').addEventListener('click', () => {
-      loadWeekDataForStart(currentWeekStart);
-    });
-
-    document.getElementById('weekly-date-picker').addEventListener('change', event => {
-      if (event.target.value) {
-        loadWeekDataForStart(fromDateKey(event.target.value));
-      }
-    });
-
-    function normalizeRangeStart() {
-      const input = document.getElementById('weekly-range-start');
-      if (input.value) {
-        input.value = toDateKey(getWeekStart(fromDateKey(input.value)));
-      }
-    }
-
-    function normalizeRangeEnd() {
-      const input = document.getElementById('weekly-range-end');
-      if (input.value) {
-        input.value = toDateKey(addDays(getWeekStart(fromDateKey(input.value)), 6));
-      }
-    }
-
-    function getWeeklyRangeBounds() {
-      const startValue = document.getElementById('weekly-range-start').value;
-      const endValue = document.getElementById('weekly-range-end').value;
-      const feedback = document.getElementById('weekly-range-feedback');
-      if (!startValue || !endValue) {
-        feedback.textContent = "Selecione o domingo inicial e o sábado final do intervalo.";
-        return null;
-      }
-
-      const startDate = fromDateKey(startValue);
-      const endDate = fromDateKey(endValue);
-      if (startDate.getDay() !== 0 || endDate.getDay() !== 6) {
-        feedback.textContent = "O intervalo deve começar em um domingo e terminar em um sábado.";
-        return null;
-      }
-      if (startValue > endValue) {
-        feedback.textContent = "O sábado final deve ser igual ou posterior ao domingo inicial.";
-        return null;
-      }
-
-      return { startDate, endDate };
-    }
-
-    document.getElementById('weekly-range-start').addEventListener('change', () => {
-      normalizeRangeStart();
-      document.getElementById('weekly-range-feedback').textContent = "";
-    });
-
-    document.getElementById('weekly-range-end').addEventListener('change', () => {
-      normalizeRangeEnd();
-      document.getElementById('weekly-range-feedback').textContent = "";
-    });
-
-    document.getElementById('clear-weekly-range').addEventListener('click', () => {
-      const feedback = document.getElementById('weekly-range-feedback');
-      const range = getWeeklyRangeBounds();
-      if (!range) {
-        return;
-      }
-
-      const formatDate = date => date.toLocaleDateString("pt-BR", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric"
-      });
-      const rangeLabel = `${formatDate(range.startDate)} a ${formatDate(range.endDate)}`;
-      const confirmed = window.confirm(
-        `Limpar as atividades planejadas entre ${rangeLabel}?\\n\\nOs status diários V, R e X serão mantidos.`
-      );
-      if (!confirmed) {
-        feedback.textContent = "Limpeza cancelada; nenhum cronograma foi alterado.";
-        return;
-      }
-
-      let clearedWeeks = 0;
-      for (
-        let weekStart = new Date(range.startDate);
-        toDateKey(weekStart) <= toDateKey(range.endDate);
-        weekStart = addDays(weekStart, 7)
-      ) {
-        const weekKey = toDateKey(weekStart);
-        weeklySchedules[weekKey] = createEmptyWeekData().map(day => ({
-          day: day.day,
-          subjects: []
-        }));
-        clearedWeeks += 1;
-      }
-
-      const selectedWeekInRange = selectedWeekStartKey >= toDateKey(range.startDate)
-        && selectedWeekStartKey <= toDateKey(range.endDate);
-      if (selectedWeekInRange) {
-        weekData.forEach(day => {
-          day.subjects = [];
-        });
-      }
-      localStorage.setItem('weekly_planner_schedules', JSON.stringify(weeklySchedules));
-      if (selectedWeekInRange) {
-        localStorage.setItem('weekly_planner_data', JSON.stringify(weekData));
-      }
-      renderWeeklyGrid();
-      renderCalendar();
-      feedback.textContent = `Atividades removidas de ${clearedWeeks} semana(s), entre ${rangeLabel}. Os status diários foram mantidos.`;
-    });
-
-    document.getElementById('apply-weekly-range').addEventListener('click', () => {
-      const feedback = document.getElementById('weekly-range-feedback');
-      const range = getWeeklyRangeBounds();
-      if (!range) {
-        return;
-      }
-
-      const formatDate = date => date.toLocaleDateString("pt-BR", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric"
-      });
-      const weeksToUpdate = [];
-      for (
-        let weekStart = new Date(range.startDate);
-        toDateKey(weekStart) <= toDateKey(range.endDate);
-        weekStart = addDays(weekStart, 7)
-      ) {
-        const weekKey = toDateKey(weekStart);
-        if (weekKey === selectedWeekStartKey) {
-          continue;
-        }
-        const existingSchedule = weeklySchedules[weekKey];
-        if (existingSchedule && existingSchedule.some(day => day.subjects.length > 0)) {
-          weeksToUpdate.push({ weekKey, hasExistingPlan: true });
-        } else {
-          weeksToUpdate.push({ weekKey, hasExistingPlan: false });
-        }
-      }
-
-      const existingWeeks = weeksToUpdate.filter(week => week.hasExistingPlan);
-      const replaceExisting = existingWeeks.length > 0 && window.confirm(
-        `${existingWeeks.length} semana(s) deste intervalo já têm cronograma. Deseja substituir esses cronogramas?\\n\\nOK: substituir os existentes.\\nCancelar: manter os existentes e aplicar apenas às semanas vazias.`
-      );
-      const sourceSchedule = weekData.map(day => ({
-        day: day.day,
-        subjects: day.subjects.map(subject => ({
-          title: subject.title,
-          subtasks: subject.subtasks.map(subtask => ({
-            text: subtask.text,
-            done: subtask.done
-          }))
-        }))
-      }));
-      let updatedWeeks = 0;
-      let preservedWeeks = 0;
-
-      weeksToUpdate.forEach(week => {
-        if (week.hasExistingPlan && !replaceExisting) {
-          preservedWeeks += 1;
-          return;
-        }
-        weeklySchedules[week.weekKey] = sourceSchedule.map(day => ({
-          day: day.day,
-          subjects: day.subjects.map(subject => ({
-            title: subject.title,
-            subtasks: subject.subtasks.map(subtask => ({
-              text: subtask.text,
-              done: subtask.done
-            }))
-          }))
-        }));
-        updatedWeeks += 1;
-      });
-
-      localStorage.setItem('weekly_planner_schedules', JSON.stringify(weeklySchedules));
-      feedback.textContent = `Cronograma da semana selecionada repetido em ${updatedWeeks} semana(s), no intervalo de ${formatDate(range.startDate)} a ${formatDate(range.endDate)}.${preservedWeeks ? ` ${preservedWeeks} semana(s) existente(s) foram mantidas.` : ""}`;
-    });
-
     document.getElementById('apply-period').addEventListener('click', () => {
       const startValue = document.getElementById('period-start').value;
       const endValue = document.getElementById('period-end').value;
@@ -1463,17 +1092,12 @@
       renderCalendar();
     });
 
-    document.getElementById('return-to-calendar').addEventListener('click', () => {
-      const button = document.querySelector('.nav-tab-item[data-view="events"]');
-      button.click();
-      button.focus();
-    });
-
     function navigateToWeeklyDate(dateKey) {
       const selectedDate = fromDateKey(dateKey);
       const selectedDayIndex = selectedDate.getDay();
+      selectedWeekday = selectedDayIndex;
       document.querySelector('.nav-tab-item[data-view="weekly"]').click();
-      loadWeekDataForStart(selectedDate, selectedDate);
+      renderWeeklyGrid();
 
       requestAnimationFrame(() => {
         const dayCard = document.getElementById(`weekly-day-${selectedDayIndex}`);
@@ -1517,11 +1141,6 @@
     document.querySelectorAll('.nav-tab-item[data-view]').forEach(button => {
       button.addEventListener('click', () => {
         const view = button.dataset.view;
-        const wasCalendar = !document.getElementById('events-view').hidden;
-        if (view === 'weekly' && wasCalendar) {
-          const dateToHighlight = fromDateKey(selectedDateKey);
-          loadWeekDataForStart(dateToHighlight, dateToHighlight);
-        }
         document.getElementById('today-view').hidden = view !== "today";
         document.getElementById('weekly-view').hidden = view !== "weekly";
         document.getElementById('events-view').hidden = view !== "events";
@@ -1548,60 +1167,43 @@
     // Funções de Alteração de Dados
     function updateSubjectTitle(dayIdx, subjIdx, val) {
       weekData[dayIdx].subjects[subjIdx].title = val;
-      saveWeekData();
+      saveStudyTemplate();
     }
 
     function updateSubtaskText(dayIdx, subjIdx, subIdx, val) {
       weekData[dayIdx].subjects[subjIdx].subtasks[subIdx].text = val;
-      saveWeekData();
-    }
-
-    function toggleSubtask(dayIdx, subjIdx, subIdx) {
-      weekData[dayIdx].subjects[subjIdx].subtasks[subIdx].done = !weekData[dayIdx].subjects[subjIdx].subtasks[subIdx].done;
-      saveWeekData();
-      renderWeeklyGrid();
+      saveStudyTemplate();
     }
 
     function addSubject(dayIdx) {
       if (weekData[dayIdx].subjects.length < 5) {
         weekData[dayIdx].subjects.push({
-          title: "Novo Tópico Principal",
-          subtasks: [{ text: "Novo subtópico", done: false }]
+          id: crypto.randomUUID(), title: "Novo Tópico Principal",
+          subtasks: []
         });
-        saveWeekData();
+        saveStudyTemplate();
         renderWeeklyGrid();
       }
     }
 
     function removeSubject(dayIdx, subjIdx) {
       weekData[dayIdx].subjects.splice(subjIdx, 1);
-      saveWeekData();
+      saveStudyTemplate();
       renderWeeklyGrid();
     }
 
     function addSubtask(dayIdx, subjIdx) {
       if (weekData[dayIdx].subjects[subjIdx].subtasks.length < 10) {
-        weekData[dayIdx].subjects[subjIdx].subtasks.push({ text: "Novo subtópico", done: false });
-        saveWeekData();
+        weekData[dayIdx].subjects[subjIdx].subtasks.push({ id: crypto.randomUUID(), text: "Novo subtópico" });
+        saveStudyTemplate();
         renderWeeklyGrid();
       }
     }
 
     function removeSubtask(dayIdx, subjIdx, subIdx) {
       weekData[dayIdx].subjects[subjIdx].subtasks.splice(subIdx, 1);
-      saveWeekData();
+      saveStudyTemplate();
       renderWeeklyGrid();
-    }
-
-    function setStatus(dayIdx, statusType) {
-      const dayDateKey = toDateKey(addDays(selectedWeekStart, dayIdx));
-      if (dayDateKey !== toDateKey(today) || !VALID_STATUSES.includes(statusType)) {
-        return;
-      }
-      weekData[dayIdx].status = weekData[dayIdx].status === statusType ? '' : statusType;
-      saveWeekData();
-      renderWeeklyGrid();
-      renderCalendar();
     }
 
     renderWeeklyGrid();
@@ -1609,6 +1211,17 @@
 
 window.plannerBridge = {
   getItems: () => calendarEvents,
+  getStudies,
+  trackStudy,
+  getDayStatus: dateKey => productivityHistory[dateKey] || '',
+  setDayStatus(dateKey, status) {
+    if (dateKey !== toDateKey(new Date()) || !VALID_STATUSES.includes(status)) return;
+    const next = {...productivityHistory};
+    if (next[dateKey] === status) delete next[dateKey]; else next[dateKey] = status;
+    localStorage.setItem('weekly_planner_history', JSON.stringify(next));
+    productivityHistory = next;
+    renderCalendar();
+  },
   openStudyDay: navigateToWeeklyDate,
   openCalendarDay: navigateToCalendarDate,
   openTrackingDay: navigateToTrackingDate,

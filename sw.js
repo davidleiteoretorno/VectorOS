@@ -1,5 +1,5 @@
-const CACHE = 'calendario-produtividade-v14';
-const files = ['./', './index.html', './styles.css?v=14', './app.js?v=14', './today.js?v=14', './projects.js?v=14', './offline-queue.js?v=11',
+const CACHE = 'calendario-produtividade-v15';
+const files = ['./', './index.html', './styles.css?v=15', './app.js?v=15', './today.js?v=15', './projects.js?v=15', './offline-queue.js?v=11',
   './manifest.webmanifest', './calendar-icon.png', './calendar-icon-large.png'];
 const allowed = new Set(files.map(path => new URL(path, self.registration.scope).href));
 

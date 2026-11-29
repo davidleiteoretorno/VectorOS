@@ -1852,6 +1852,13 @@
 @media(max-width:760px){body{padding:12px}.today-panel .life-grid{grid-template-columns:1fr}.today-panel .life-hero{align-items:flex-start;flex-wrap:wrap}.today-panel .life-card{padding:15px}.today-panel .life-metrics>div{padding:10px}.today-panel .life-metrics small{font-size:.7rem}.today-panel .life-metrics strong{font-size:1.5rem}.today-panel .life-fields label{width:auto}.today-panel .life-capture input{width:0}.today-panel .life-habit label{width:auto}.today-panel .life-priority{width:100%}}
 
 /* Workspace navigation and the daily overview. */
+.weekly-template-intro { margin: 0 0 1rem; color: var(--text-muted); }
+.today-panel .life-study-card { margin-bottom: 1rem; }
+.life-study-card progress { width: 100%; accent-color: var(--life-accent); }
+.life-study-subjects { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .65rem; margin-top: .65rem; }
+.life-study-subjects article { min-width: 0; padding: .6rem .75rem; border-radius: 8px; background: var(--surface-soft); }
+.life-study-subjects h3 { font-size: .95rem; }
+.life-study-subjects .life-priority { padding-block: .35rem; }
 .app-container { position: relative; padding-left: 12.5rem; min-height: calc(100vh - 48px); }
 .app-container > .top-navbar {
   position: absolute;
