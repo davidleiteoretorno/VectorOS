@@ -1,0 +1,15 @@
+name: calendario-produtividade
+services:
+  calendario:
+    build: .
+    volumes:
+      - calendar-data:/data
+    ports:
+      - "127.0.0.1:8765:8765"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; assert urlopen('http://127.0.0.1:8765/healthz', timeout=2).read() == b'calendario-ok'"]
+      interval: 3s
+      timeout: 3s
+      retries: 8
+volumes:
+  calendar-data:

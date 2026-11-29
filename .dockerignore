@@ -1,0 +1,13 @@
+*
+!Dockerfile
+!serve-local.py
+!index.html
+!styles.css
+!app.js
+!today.js
+!calendar_db.py
+!manifest.webmanifest
+!sw.js
+!calendar-icon.png
+!calendar-icon-large.png
+!offline-queue.js

@@ -1,0 +1,24 @@
+# Esta pasta também contém arquivos pessoais e credenciais locais.
+# Somente arquivos da aplicação entram no repositório.
+/*
+!/index.html
+!/styles.css
+!/app.js
+!/README.md
+!/.gitignore
+!/today.js
+!/serve-local.py
+!/build-public.py
+!/.dockerignore
+!/Dockerfile
+!/compose.yaml
+!/Iniciar Calendario.bat
+!/iniciar-calendario.ps1
+!/calendar_db.py
+!/manifest.webmanifest
+!/sw.js
+!/calendar-icon.png
+!/calendar-icon-large.png
+!/offline-queue.js
+!/compose.lan.yaml
+!/configurar-rede.ps1

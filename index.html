@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>App de Produtividade Beta</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#141820">
+</head>
+<body>
+
+  <div class="app-container">
+
+    <!-- BARRA SUPERIOR -->
+    <header class="top-navbar">
+      <p class="workspace-name">Meu espaço</p>
+      <nav class="nav-tabs" aria-label="Navegação principal">
+        <button class="nav-tab-item active" type="button" data-view="today" aria-pressed="true">Hoje</button>
+        <button class="nav-tab-item" type="button" data-view="events" aria-pressed="false">Calendário</button>
+        <button class="nav-tab-item" type="button" data-view="weekly" aria-pressed="false">Planejamento semanal</button>
+        <button class="nav-tab-item" type="button" data-view="macro" aria-pressed="false">Acompanhamento mensal</button>
+      </nav>
+
+      <div class="header-badges" hidden>
+        <div class="badge-pill badge-fire">
+          <span>🔥</span> <span id="streak-count">25 Dias de Sequência</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- TÍTULO DA PÁGINA -->
+    <h1 class="page-title" id="page-title">Hoje</h1>
+
+    <section id="today-view" class="today-panel" aria-label="Hoje"></section>
+    <section class="view-panel" id="weekly-view" aria-label="Planejamento Semanal" hidden>
+      <div class="weekly-view-toolbar">
+        <div class="weekly-week-controls" aria-label="Selecionar semana do planejamento">
+          <button class="calendar-control-button" id="previous-week" type="button" aria-label="Semana anterior" title="Semana anterior">‹</button>
+          <label for="weekly-date-picker">Semana de</label>
+          <input id="weekly-date-picker" type="date">
+          <span class="weekly-week-label" id="weekly-week-label"></span>
+          <button class="calendar-control-button" id="next-week" type="button" aria-label="Próxima semana" title="Próxima semana">›</button>
+          <button class="calendar-control-button calendar-control-today" id="current-week" type="button">Esta semana</button>
+        </div>
+        <button class="view-action-button" id="return-to-monthly" type="button">← Voltar ao acompanhamento mensal</button>
+      </div>
+      <nav id="weekly-day-links" class="weekly-day-links" aria-label="Ir para um dia da semana"></nav>
+      <details class="weekly-range-disclosure">
+      <summary id="weekly-range-title">Gerenciar cronograma por intervalo</summary>
+      <section class="weekly-range-controls" aria-labelledby="weekly-range-title">
+        <div class="weekly-range-heading">
+          <p>Escolha um intervalo de semanas completas, de domingo a sábado. Repetir usa como modelo o cronograma da semana selecionada. Limpar remove as atividades do intervalo, mas mantém os status dos dias.</p>
+        </div>
+        <div class="weekly-range-actions">
+          <div class="weekly-range-dates">
+            <label class="weekly-range-date-field" for="weekly-range-start">
+              <span>Domingo inicial</span>
+              <input id="weekly-range-start" type="date">
+            </label>
+            <label class="weekly-range-date-field" for="weekly-range-end">
+              <span>Sábado final</span>
+              <input id="weekly-range-end" type="date">
+            </label>
+          </div>
+          <div class="weekly-range-buttons">
+            <button class="view-action-button" id="apply-weekly-range" type="button">Repetir cronograma</button>
+            <button class="weekly-range-clear-button" id="clear-weekly-range" type="button">Limpar cronogramas</button>
+          </div>
+        </div>
+        <span class="weekly-range-feedback" id="weekly-range-feedback" role="status" aria-live="polite"></span>
+      </section>
+      </details>
+      <main class="weekly-grid" id="weekly-grid"></main>
+    </section>
+
+    <section class="view-panel macro-section" id="macro-view" aria-label="Acompanhamento Mensal" hidden>
+      <section class="macro-summary" aria-labelledby="macro-summary-title">
+        <h2 id="macro-summary-title">Resumo de produtividade</h2>
+        <div class="macro-stat-grid" id="macro-stat-grid"></div>
+      </section>
+
+      <section class="macro-panel" aria-labelledby="month-tracker-title">
+        <div class="macro-toolbar">
+          <div class="month-tracker-heading">
+            <h2 id="month-tracker-title">Calendário de produtividade</h2>
+            <p>Selecione um dia para consultar as atividades planejadas.</p>
+          </div>
+          <div class="view-mode-switcher" role="group" aria-label="Modo de visualização">
+            <button class="view-mode-button active" type="button" data-macro-mode="month" aria-pressed="true">Mês</button>
+            <button class="view-mode-button" type="button" data-macro-mode="year" aria-pressed="false">Ano</button>
+            <button class="view-mode-button" type="button" data-macro-mode="period" aria-pressed="false">Período</button>
+          </div>
+        </div>
+        <div class="macro-toolbar">
+          <div class="calendar-controls" id="month-controls">
+            <button class="calendar-control-button" id="previous-month" type="button" aria-label="Mês anterior" title="Mês anterior">‹</button>
+            <span class="calendar-period-label" id="month-label"></span>
+            <button class="calendar-control-button" id="next-month" type="button" aria-label="Próximo mês" title="Próximo mês">›</button>
+            <button class="calendar-control-button calendar-control-today" id="current-month" type="button">Este mês</button>
+          </div>
+          <div class="calendar-controls" id="year-controls" hidden>
+            <button class="calendar-control-button" id="previous-year" type="button" aria-label="Ano anterior" title="Ano anterior">‹</button>
+            <span class="calendar-period-label" id="year-label"></span>
+            <button class="calendar-control-button" id="next-year" type="button" aria-label="Próximo ano" title="Próximo ano">›</button>
+            <button class="calendar-control-button calendar-control-today" id="current-year" type="button">Este ano</button>
+          </div>
+          <div class="period-controls" id="period-controls" hidden>
+            <label>De <input id="period-start" type="date"></label>
+            <label>Até <input id="period-end" type="date"></label>
+            <button class="period-apply-button" id="apply-period" type="button">Aplicar período</button>
+            <span class="period-error" id="period-error" role="alert"></span>
+          </div>
+        </div>
+        <div class="calendar-view-target" id="calendar-view-target"></div>
+        <aside class="day-preview" id="day-preview" aria-label="Prévia das atividades do dia" hidden>
+          <button class="day-preview-close" id="close-day-preview" type="button" aria-label="Fechar prévia">×</button>
+          <div id="day-preview-content"></div>
+        </aside>
+        <section class="day-details" id="day-details" aria-live="polite" aria-labelledby="day-details-title"></section>
+        <div class="month-legend" aria-label="Legenda de status">
+          <span class="month-legend-item"><span class="month-status-dot status-v">V</span> Produtivo</span>
+          <span class="month-legend-item"><span class="month-status-dot status-r">R</span> Dia ruim</span>
+          <span class="month-legend-item"><span class="month-status-dot status-x">X</span> Dia inativo</span>
+          <span class="month-legend-item"><span class="month-status-dot">·</span> Sem registro</span>
+          <span class="month-legend-item"><span class="activities-legend-dot" aria-hidden="true"></span> Há atividades agendadas</span>
+          <span class="month-legend-item"><span class="planning-items-legend-dot" aria-hidden="true"></span> Tarefas ou compromissos</span>
+        </div>
+      </section>
+    </section>
+
+    <section class="view-panel events-section" id="events-view" aria-label="Eventos e Prazos" hidden>
+      <div class="events-toolbar">
+        <div class="view-mode-switcher" role="group" aria-label="Visualização do calendário">
+          <button class="view-mode-button active" type="button" data-events-mode="month" aria-pressed="true">Mês</button>
+          <button class="view-mode-button" type="button" data-events-mode="year" aria-pressed="false">Ano</button>
+        </div>
+        <div class="events-actions">
+          <div class="calendar-controls" id="events-month-controls" aria-label="Selecionar mês">
+            <button class="calendar-control-button" id="previous-events-month" type="button" aria-label="Mês anterior">‹</button>
+            <span class="calendar-period-label" id="events-month-label" aria-live="polite"></span>
+            <button class="calendar-control-button" id="next-events-month" type="button" aria-label="Próximo mês">›</button>
+            <button class="calendar-control-button calendar-control-today" id="current-events-month" type="button">Este mês</button>
+          </div>
+          <div class="calendar-controls" id="events-year-controls" aria-label="Selecionar ano" hidden>
+            <button class="calendar-control-button" id="previous-events-year" type="button" aria-label="Ano anterior" title="Ano anterior">‹</button>
+            <span class="calendar-period-label" id="events-year-label"></span>
+            <button class="calendar-control-button" id="next-events-year" type="button" aria-label="Próximo ano" title="Próximo ano">›</button>
+            <button class="calendar-control-button calendar-control-today" id="current-events-year" type="button">Este ano</button>
+          </div>
+          <button class="view-action-button" id="add-calendar-event" type="button">+ Novo evento</button>
+        </div>
+      </div>
+      <div class="events-legend" aria-label="Categorias de eventos">
+        <span><i class="event-category-dot event-category-exam"></i> Prova</span>
+        <span><i class="event-category-dot event-category-deadline"></i> Entrega acadêmica</span>
+        <span><i class="event-category-dot event-category-appointment"></i> Compromisso</span>
+        <span><i class="event-category-dot event-category-other"></i> Outro</span>
+      </div>
+      <div class="events-calendar-scroll" id="events-calendar-scroll" tabindex="0" aria-label="Datas e eventos">
+        <div class="events-calendar" id="events-calendar"></div>
+      </div>
+    </section>
+
+    <dialog class="event-dialog" id="event-dialog" aria-labelledby="event-dialog-title">
+      <form id="event-form">
+        <div class="event-dialog-header">
+          <h2 id="event-dialog-title">Novo evento</h2>
+          <button class="event-dialog-close" type="button" id="close-event-dialog" aria-label="Fechar">×</button>
+        </div>
+        <input id="event-id" type="hidden">
+        <input id="event-kind" type="hidden">
+        <label class="event-form-field" for="event-title">Título
+          <input id="event-title" name="title" type="text" maxlength="120" required>
+        </label>
+        <div class="event-form-row">
+          <label class="event-form-field" for="event-date">Data
+            <input id="event-date" name="date" type="date">
+          </label>
+          <label class="event-form-field" for="event-time">Horário (opcional)
+            <input id="event-time" name="time" type="time">
+          </label>
+        </div>
+        <label class="event-form-field" for="event-category">Categoria
+          <select id="event-category" name="category">
+            <option value="exam">Prova</option>
+            <option value="deadline">Entrega acadêmica</option>
+            <option value="appointment">Compromisso</option>
+            <option value="other">Outro</option>
+          </select>
+        </label>
+        <label class="event-form-field" for="event-confirmation">Confirmação
+          <select id="event-confirmation"><option value="a confirmar">A confirmar</option><option value="provisório">Provisório</option><option value="confirmado">Confirmado</option></select>
+        </label>
+        <label class="event-form-field" for="event-end-time">Fim (opcional)
+          <input id="event-end-time" type="time">
+        </label>
+        <label class="event-form-field" for="event-departure">Saída para deslocamento (opcional)
+          <input id="event-departure" type="time">
+        </label>
+        <label class="event-form-field" for="event-notes">Observações (opcional)
+          <textarea id="event-notes" name="notes" rows="3" maxlength="500"></textarea>
+        </label>
+        <div class="event-dialog-actions">
+          <button class="weekly-range-clear-button" id="delete-calendar-event" type="button" hidden>Excluir</button>
+          <button class="calendar-control-button" type="button" id="cancel-event-dialog">Cancelar</button>
+          <button class="view-action-button" type="submit">Salvar evento</button>
+        </div>
+      </form>
+    </dialog>
+
+  </div>
+
+  <script src="offline-queue.js"></script>
+  <script src="app.js"></script>
+  <script src="today.js"></script>
+</body>
+</html>

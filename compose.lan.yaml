@@ -1,0 +1,22 @@
+services:
+  calendario:
+    environment:
+      CALENDAR_LAN_HOST: "${CALENDAR_LAN_HOST:?Defina o nome ou IP do certificado com :8443}"
+    ports:
+      - "${CALENDAR_LAN_BIND:?Defina o IP privado deste computador}:8443:8443"
+    volumes:
+      - type: bind
+        source: ./lan-local/cert.pem
+        target: /lan-local/cert.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./lan-local/key.pem
+        target: /lan-local/key.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./lan-local/senha.txt
+        target: /lan-local/senha.txt
+        read_only: true
+        bind: {create_host_path: false}
