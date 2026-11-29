@@ -1,5 +1,6 @@
-const CACHE = 'calendario-produtividade-v27';
-const files = ['./', './index.html', './styles.css?v=25', './appearance.js?v=3', './app.js?v=21', './today.js?v=23', './projects.js?v=21', './offline-queue.js?v=12', './workspace.js?v=2',
+const CACHE = 'calendario-produtividade-v29';
+const files = ['./', './index.html', './styles.css?v=25', './appearance.js?v=3', './app.js?v=22', './today.js?v=24', './projects.js?v=21', './offline-queue.js?v=12', './workspace.js?v=3',
+  './trajectory.css', './trajectory-store.js', './trajectory.mjs', './trajectory-metrics.mjs', './trajectory-insights.mjs',
   './manifest.webmanifest', './vectoros-icon.png', './vectoros-icon-large.png', './geist.woff2', './geist-mono.woff2'];
 const allowed = new Set(files.map(path => new URL(path, self.registration.scope).href));
 

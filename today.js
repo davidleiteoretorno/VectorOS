@@ -7,13 +7,13 @@
   const bridge = window.plannerBridge;
   const itemQueue = window.calendarItemQueue;
   const projects = window.lifeProjects;
-  const keys = ['weekly_planner_data','weekly_planner_history','calendar_events','weekly_planner_schedules','weekly_planner_week_start','weekly_planner_week_order','calendar_november_2026_tasks_imported','weekly_planner_october_2026_imported','life_today',projects.key,'study_week_template','study_daily_progress'];
+  const keys = ['weekly_planner_data','weekly_planner_history','calendar_events','weekly_planner_schedules','weekly_planner_week_start','weekly_planner_week_order','calendar_november_2026_tasks_imported','weekly_planner_october_2026_imported','life_today',projects.key,'study_week_template','study_daily_progress','vector_trajectory_records'];
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const day = (d = new Date()) => { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
   const read = () => { try { return JSON.parse(localStorage.getItem('life_today') || '{}'); } catch { return {}; } };
   const save = state => { try { localStorage.setItem('life_today', JSON.stringify(state)); } catch { alert('Não foi possível salvar. Exporte um backup e verifique o espaço disponível.'); location.reload(); } };
   const download = data => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:'application/json'})); a.download = 'backup-vectoros.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
-  const snapshot = () => ({format:'produtividade', version:1, storage:Object.fromEntries(keys.filter(k => localStorage.getItem(k) !== null).map(k => [k,localStorage.getItem(k)]))});
+  const snapshot = (portable=true) => ({format:'produtividade', version:1, storage:Object.fromEntries(keys.filter(k => localStorage.getItem(k) !== null).map(k => [k,k==='vector_trajectory_records'&&portable?JSON.stringify(window.vectorTrajectoryStore.backup()):localStorage.getItem(k)]))});
   const localBackupKey = 'calendar_local_backup_enabled';
   const localBackupAvailable = location.port === '8765' && ['localhost', '127.0.0.1'].includes(location.hostname);
   const backupHeaders = {'X-Calendar-Local': '1'};
@@ -112,6 +112,8 @@
       if (!file) return;
       if (file.size > 5 * 1024 * 1024) throw Error('Arquivo maior que 5 MB.');
       const data = validate(JSON.parse(await file.text()));
+      const historyKey='vector_trajectory_records';
+      const importedHistory=data.storage[historyKey]&&window.vectorTrajectoryStore.validateBackup(JSON.parse(data.storage[historyKey]));
       const incoming = JSON.parse(data.storage.calendar_events || '[]');
       const portfolio = data.storage[projects.key] && JSON.parse(data.storage[projects.key]);
       preview.textContent = `Arquivo validado: ${incoming.length} tarefas e compromissos${portfolio ? `, ${portfolio.projects.length} projetos e ${portfolio.ideas.length} ideias` : ''}. Para adicionar sem apagar os dados atuais, use Mesclar. `;
@@ -120,7 +122,7 @@
         button.textContent = mode;
         button.onclick = () => {
           if (!confirm(`${mode} dados? Um backup anterior sera baixado. Confira o arquivo baixado.`)) return;
-          const before = snapshot().storage;
+           const before = snapshot(false).storage;
           download(snapshot());
           const next = mode === 'Restaurar' ? {...data.storage} : {...before};
           if (mode === 'Mesclar') {
@@ -134,7 +136,13 @@
             if (portfolio && before[projects.key]) next[projects.key] = JSON.stringify(projects.merge(portfolio, projects.validate(JSON.parse(before[projects.key]))));
             for (const k of keys) if (!(k in next) && k in data.storage) next[k] = data.storage[k];
           }
-          try {
+           // A portable import is not allowed to replace a confirmed cursor or pending operations.
+           const previousHistory=JSON.parse(before[historyKey]||'{}');
+           if(importedHistory || before[historyKey]) {
+             const keep=mode==='Mesclar' || !!previousHistory.cursor || !!previousHistory.pending?.length;
+             next[historyKey]=JSON.stringify(keep?{...previousHistory,statuses:{...importedHistory?.statuses,...previousHistory.statuses},facts:{...importedHistory?.facts,...previousHistory.facts}}:importedHistory||{statuses:{},facts:{}});
+           }
+           try {
             for (const k of keys) if (k in next) localStorage.setItem(k,next[k]); else localStorage.removeItem(k);
             location.reload();
           } catch (error) {
@@ -320,7 +328,7 @@
       }
       current.planDate=today;
       current.priorities=ids.includes(id)?ids.filter(entry=>entry!==id):[...ids,id];
-      save(current);render();
+      save(current);try{window.vectorTrajectoryStore.plan(current.priorities);}catch{console.warn('Plano analítico não gravado.');}render();
       (container.querySelector(`[data-plan-task="${CSS.escape(id)}"]`) || container.querySelector('#review-plan, #task-filter'))?.focus();
     });
     click('archive', id=>{const item=find(id);if(item){removeFromPlan(id);change(id,{archived:!item.archived});}});
@@ -427,7 +435,7 @@
     root.querySelector('#review-due')?.addEventListener('click', () => openTasks('urgent'));
     root.querySelector('#today-focus').onchange = e => { const current=read(); current.focus=e.target.value; save(current); };
     root.querySelector('#small-step')?.addEventListener('submit', e=>{e.preventDefault();const current=read();Object.assign(current,{step:new FormData(e.target).get('step').trim(),stepDate:today,stepTask:essential.id});save(current);root.querySelector('#step-status').textContent='Passo salvo.';});
-    root.querySelectorAll('[data-energy]').forEach(b=>b.onclick=()=>{const current=read();Object.assign(current,{energy:b.dataset.energy,energyDate:today});save(current);render();root.querySelector(`[data-energy="${b.dataset.energy}"]`).focus();});
+    root.querySelectorAll('[data-energy]').forEach(b=>b.onclick=()=>{const current=read();Object.assign(current,{energy:b.dataset.energy,energyDate:today});save(current);try{window.vectorTrajectoryStore.energy(b.dataset.energy);}catch{console.warn('Disposição analítica não gravada.');}render();root.querySelector(`[data-energy="${b.dataset.energy}"]`).focus();});
     bindTaskActions(root,today,maxTasks);
     root.querySelectorAll('[data-event-edit]').forEach(b=>b.onclick=()=>{const i=bridge.getItems().find(x=>x.id===b.dataset.eventEdit);if(i)bridge.editItem(i);});
     root.querySelectorAll('[data-habit]').forEach(el=>el.onchange=()=>{const current=read();current.habits=current.habits||{};current.habits[today]=current.habits[today]||{};current.habits[today][el.dataset.habit]=el.checked;save(current);});

@@ -74,19 +74,6 @@
     const total=m.tasks+m.planned, done=m.taskDone+m.done;
     section.innerHTML = `<div class="direction-progress">${total?`<progress aria-label="Tarefas e estudos da semana" value="${done}" max="${total}"></progress><strong>${Math.round(100*done/total)}%</strong>`:'<small>Sem tarefas ou estudos planejados para esta semana.</small>'}</div><details><summary>Ver composição do progresso</summary><div class="workspace-progress">${progress('Tarefas da semana',m.taskDone,m.tasks)}${progress('Estudos da semana',m.done,m.planned)}<div><strong>Avanços em projetos</strong><span>${m.advances.length} registrado(s)</span></div></div><small>Tarefas pela data de execução; estudos pelo cronograma atual.</small></details>`;
   }
-  function renderTrajectory() {
-    const select = byId('trajectory-range');
-    const render = () => {
-      const last=new Date(), first=shift(last,1-Number(select.value)), m=metrics(first,last);
-      const days=bridge.getRecordedDays().filter(date=>date>=key(first) && date<=key(last));
-      const status={v:'Produtivo',r:'Dia ruim',x:'Dia inativo'};
-      byId('trajectory-content').innerHTML = `<p>${label(key(first))} a ${label(key(last))}</p><div class="workspace-progress">${progress('Tarefas concluídas com execução no período',m.taskDone,m.tasks)}<div><strong>Estudos</strong><span>${m.recordedDone} item(ns) concluído(s) em ${m.studyDays} dia(s)</span></div><div><strong>Produtividade</strong><span>${days.length} dia(s) com status registrado</span></div></div><details><summary>Dias registrados</summary><ul class="life-history">${days.sort().reverse().map(date=>`<li>${label(date)} · ${esc(status[bridge.getDayStatus(date)])}</li>`).join('')||'<li>Sem registros no período.</li>'}</ul></details><h3>Avanços em projetos</h3><ul class="life-history">${m.advances.map((entry,index)=>`<li><button type="button" data-advance="${index}">${esc(entry.project.title)}</button> <small>${label(dateOf(entry.date))}</small><p>${esc(entry.note)}</p></li>`).join('')||'<li>Nenhum avanço registrado no período.</li>'}</ul>`;
-      const dates=Array.from({length:Number(select.value)},(_,i)=>key(shift(first,i)));
-      byId('trajectory-content').insertAdjacentHTML('beforeend',`<section class="life-card trajectory-heat"><h2>Mapa de produtividade</h2>${days.length?`<div class="heat-grid">${dates.map(date=>{const state=bridge.getDayStatus(date);return `<span class="heat-cell" data-status="${esc(state)}" title="${label(date)} · ${status[state]||'Sem registro'}"></span>`;}).join('')}</div><p>Produtivo · Dia ruim · Inativo · Sem registro. Datas e estados disponíveis em “Dias registrados”.</p>`:'<p>Sem registros no período.</p>'}</section>`);
-      byId('trajectory-content').onclick=event=>{const button=event.target.closest('[data-advance]'); if(button) projects.open(m.advances[Number(button.dataset.advance)].project.id);};
-    };
-    select.onchange=render; render();
-  }
   const badge=byId('workspace-sync');
   byId('nav-secondary').append(badge);
   function syncBadge() {
@@ -107,6 +94,6 @@
   window.addEventListener('online',syncBadge);
   window.addEventListener('offline',syncBadge);
   document.addEventListener('keydown',event=>{if ((event.ctrlKey||event.metaKey) && !event.altKey && event.key.toLowerCase()==='k' && !document.querySelector('dialog[open]')) {event.preventDefault();search();}});
-  window.vectorWorkspace={renderWeek,renderTrajectory};
+  window.vectorWorkspace={renderWeek};
   syncBadge(); renderWeek();
 })();

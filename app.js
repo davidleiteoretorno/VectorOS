@@ -48,8 +48,9 @@
       selectedYear = date.getFullYear();
     }
     const legacyWeekData = JSON.parse(localStorage.getItem('weekly_planner_data')) || [];
-    let productivityHistory = JSON.parse(localStorage.getItem('weekly_planner_history')) || {};
+    let productivityHistory = window.vectorTrajectoryStore.view().records;
     let calendarEvents = JSON.parse(localStorage.getItem('calendar_events')) || [];
+    let trajectoryItems = calendarEvents.map(({id,kind,date,done})=>({id,kind,date,done}));
     const weeklySchedules = JSON.parse(localStorage.getItem('weekly_planner_schedules')) || {};
     const currentWeekKey = toDateKey(getWeekStart(today));
     const historicWeeks = Object.keys(weeklySchedules).filter(key => key <= currentWeekKey).sort().reverse();
@@ -421,6 +422,9 @@
         throw error;
       }
       if (recordLocalChange) window.calendarItemQueue?.capture(calendarEvents);
+      const priorItems=trajectoryItems;
+      trajectoryItems=calendarEvents.map(({id,kind,date,done})=>({id,kind,date,done}));
+      if(recordLocalChange)try{window.vectorTrajectoryStore.items(priorItems,trajectoryItems);}catch{console.warn('Histórico analítico não gravado.');}
       renderWeeklyGrid();
       renderCalendar();
       if (window.renderToday) window.renderToday();
@@ -1216,7 +1220,7 @@
       else hideDayPreview();
       if (view === 'projects') window.lifeProjects?.render();
       if (view === 'tasks') window.renderTaskList?.();
-      if (view === 'trajectory') window.vectorWorkspace?.renderTrajectory();
+      if (view === 'trajectory') { window.vectorTrajectory?.render(); void window.vectorTrajectoryStore.sync(); }
     }
 
     navButtons.forEach(button => button.addEventListener('click', () => {
@@ -1283,6 +1287,13 @@
 
     renderWeeklyGrid();
     renderCalendar();
+    window.addEventListener('vector-trajectory-change',()=>{
+      const next=window.vectorTrajectoryStore.view().records;
+      if(JSON.stringify(productivityHistory)===JSON.stringify(next))return;
+      productivityHistory=next;
+      renderCalendar();
+      window.renderToday?.();
+    });
 
 window.plannerBridge = {
   openView,
@@ -1295,11 +1306,7 @@ window.plannerBridge = {
   getRecordedStudyProgress: () => JSON.parse(localStorage.getItem(studyProgressKey)) || {},
   setDayStatus(dateKey, status) {
     if (dateKey !== toDateKey(new Date()) || !VALID_STATUSES.includes(status)) return;
-    const next = {...productivityHistory};
-    if (next[dateKey] === status) delete next[dateKey]; else next[dateKey] = status;
-    localStorage.setItem('weekly_planner_history', JSON.stringify(next));
-    productivityHistory = next;
-    renderCalendar();
+    window.vectorTrajectoryStore.status(dateKey,productivityHistory[dateKey]===status?'':status);
   },
   openStudyDay: navigateToWeeklyDate,
   openCalendarDay: navigateToCalendarDate,
