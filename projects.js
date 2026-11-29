@@ -10,6 +10,8 @@
   const stamp = value => text(value, 32) && Number.isFinite(Date.parse(value));
   const fields = { objectives: ['Macro-objetivos', 240], goal: ['Objetivo do projeto', 500], notes: ['Frentes de trabalho e referências', 3000], stage: ['Etapa atual', 160], resume: ['Onde parei', 800], milestone: ['Próximo marco', 300], blocker: ['Impedimento', 500] };
   const live = project => ['active', 'developing'].includes(project.status);
+  const icons = {folder:'Pasta',code:'Código',book:'Livro',spark:'Estrela',compass:'Bússola'};
+  const colors = {accent:'Cor do tema',green:'Verde',blue:'Azul',purple:'Roxo',orange:'Laranja'};
   let view = 'portfolio', selectedId = '', filter = 'all', archived = false;
 
   function validate(data) {
@@ -71,7 +73,7 @@
       selectedId = projectId || '';
       if (projectId) filter = 'all';
     }
-    document.querySelector('[data-view="projects"]').click();
+    bridge.openView('projects');
     root.querySelector('h2')?.focus();
   }
 
@@ -93,16 +95,20 @@
 
   function editProject(project, idea) {
     const title = project?.title || (idea ? ideaTitle(idea) : '');
+    const field = ([name, [label, max]]) => {
+      const value = project?.[name] || (name === 'notes' ? idea?.body : '') || '';
+      return `<label>${label} ${['notes','resume'].includes(name)
+        ? `<textarea name="${name}" maxlength="${max}" rows="3">${esc(value)}</textarea>`
+        : `<input name="${name}" maxlength="${max}" value="${esc(value)}">`}</label>`;
+    };
     modal(project ? 'Editar projeto' : idea ? 'Transformar ideia em projeto' : 'Novo projeto', `
       <label>Nome <input name="title" required maxlength="120" value="${esc(title)}"></label>
+      ${field(['goal', fields.goal])}
+      <div class="life-form-columns"><label>Ícone <select name="icon">${options(Object.entries(icons), project?.icon || 'folder')}</select></label><label>Cor <select name="color">${options(Object.entries(colors), project?.color || 'accent')}</select></label></div>
+      <details class="project-form-details" ${project ? 'open' : ''}><summary>Detalhes avançados</summary>
       <div class="life-form-columns"><label>Status <select name="status">${options(Object.entries(statuses), project?.status || (idea ? 'idea' : 'active'))}</select></label>
       <label>Prioridade <select name="priority">${options(Object.entries(priorities), project?.priority || 'medium')}</select></label></div>
-      ${Object.entries(fields).map(([name, [label, max]]) => {
-        const value = project?.[name] || (name === 'notes' ? idea?.body : '') || '';
-        return `<label>${label} ${['notes','resume'].includes(name)
-          ? `<textarea name="${name}" maxlength="${max}" rows="3">${esc(value)}</textarea>`
-          : `<input name="${name}" maxlength="${max}" value="${esc(value)}">`}</label>`;
-      }).join('')}`, form => {
+      ${Object.entries(fields).filter(([name]) => name !== 'goal').map(field).join('')}</details>`, form => {
       const values = Object.fromEntries([...form].map(([name, value]) => [name, value.trim()]));
       if (!values.title) return false;
       const now = new Date().toISOString();
@@ -147,8 +153,8 @@
 
   function editIdea(idea) {
     modal(idea ? 'Editar ideia' : 'Capturar ideia', `<label>Ideia <textarea name="body" required maxlength="2500" rows="5" placeholder="O que passou pela sua cabeça?">${esc(idea?.body)}</textarea></label>
-      <label>Título (opcional) <input name="title" maxlength="120" value="${esc(idea?.title)}"></label>
-      <label>Etiquetas (opcional) <input name="tags" maxlength="160" value="${esc(idea?.tags)}"></label>`, form => saveIdea(form, idea), 'Guardar ideia');
+      <details class="project-form-details" ${idea ? 'open' : ''}><summary>Mais detalhes</summary><label>Título (opcional) <input name="title" maxlength="120" value="${esc(idea?.title)}"></label>
+      <label>Etiquetas (opcional) <input name="tags" maxlength="160" value="${esc(idea?.tags)}"></label></details>`, form => saveIdea(form, idea), 'Guardar ideia');
   }
 
   function linkIdea(idea) {
@@ -189,7 +195,7 @@
       <details><summary>Ver histórico (${project.history.length})</summary>${project.history.length ? `<ul class="life-history">${project.history.map(h => `<li><time datetime="${esc(h.date)}">${dateLabel(h.date)}</time><p>${paragraph(h.note)}</p></li>`).join('')}</ul>` : '<p class="life-empty">Nenhum avanço registrado.</p>'}</details>
       <h4>Tarefas vinculadas</h4>
       <div class="life-actions"><button data-project-action="new-task">+ Nova tarefa</button><button data-project-action="next-task">Escolher próxima ação</button></div>
-      <ul class="life-history">${tasks.map(task => `<li><label class="life-priority"><input type="checkbox" data-project-task="${esc(task.id)}" ${task.done ? 'checked' : ''}> <span>${esc(task.title)}${task.id === next?.id ? ' <small>Próxima ação</small>' : ''}</span></label>${task.date ? `<button data-task-calendar="${esc(task.id)}">Ver no calendário</button>` : ''}</li>`).join('') || '<li class="life-empty">Sem tarefas. Vincule uma tarefa existente ao editá-la em Hoje.</li>'}</ul>
+      <ul class="life-history">${tasks.map(task => `<li><label class="life-priority"><input type="checkbox" data-project-task="${esc(task.id)}" ${task.done ? 'checked' : ''}> <span>${esc(task.title)}${task.id === next?.id ? ' <small>Próxima ação</small>' : ''}</span></label>${task.date ? `<button data-task-calendar="${esc(task.id)}">Ver no calendário</button>` : ''}</li>`).join('') || '<li class="life-empty">Sem tarefas. Vincule uma tarefa existente ao editá-la na aba Tarefas.</li>'}</ul>
       ${ideas.length ? `<details><summary>Ideias vinculadas (${ideas.length})</summary><ul class="life-history">${ideas.map(i => `<li>${esc(ideaTitle(i))}</li>`).join('')}</ul></details>` : ''}
     </article>`;
   }
@@ -199,14 +205,13 @@
     try { data = read(); } catch { root.innerHTML = '<p role="alert">Não foi possível abrir o portfólio local. Restaure um backup válido em Hoje.</p>'; return; }
     const groups = { active: data.projects.filter(live), pending: data.projects.filter(p=>p.status==='pending'), paused: data.projects.filter(p=>['paused','idea'].includes(p.status)) };
     const shown = filter === 'all' ? [...groups.active, ...groups.pending, ...groups.paused, ...data.projects.filter(p=>p.status==='completed')] : groups[filter];
-    const project = shown.find(p=>p.id===selectedId) || shown[0];
+    const project = shown.find(p=>p.id===selectedId);
     selectedId = project?.id || '';
     const ideas = data.ideas.filter(i => i.archived === archived);
     root.innerHTML = `<header class="life-hero"><h2 tabindex="-1">${view==='portfolio' ? 'Portfólio de projetos' : 'Caixa de ideias'}</h2>${view==='portfolio' ? '<button class="life-primary" data-project-action="new">+ Novo projeto</button>' : ''}</header>
       <div class="life-actions life-tab-links" role="group" aria-label="Área de projetos">${switchButton('portfolio','Portfólio',view==='portfolio')}${switchButton('ideas','Caixa de ideias',view==='ideas')}</div>
       ${view==='portfolio' ? `<div class="life-actions life-tab-links" role="group" aria-label="Filtrar projetos">${switchButton('filter-all','Todos',filter==='all')}${switchButton('filter-active',`${groups.active.length} Em andamento`,filter==='active')}${switchButton('filter-pending',`${groups.pending.length} Pendentes`,filter==='pending')}${switchButton('filter-paused',`${groups.paused.length} Pausados ou em idealização`,filter==='paused')}</div>
-      <div class="life-project-grid">${project ? renderProject(project, data) : '<section class="life-card"><p class="life-empty">Nenhum projeto nesta lista. Crie um projeto ou importe seu portfólio em Hoje → Dados e transferência.</p></section>'}
-      <div class="life-stack" aria-label="Projetos do portfólio">${shown.map(p=>`<button type="button" class="life-project-row" data-select-project="${esc(p.id)}" aria-pressed="${p.id===selectedId}"><strong>${esc(p.title)}</strong><span>${statuses[p.status]}${p.stage ? ` · ${esc(p.stage)}` : ''}</span>${p.milestone ? `<small>Próximo marco: ${esc(p.milestone)}</small>` : ''}</button>`).join('')}</div></div>`
+       ${project ? `<div id="project-sheet" tabindex="-1"><button type="button" data-project-action="back">‹ Voltar ao portfólio</button>${renderProject(project, data)}</div>` : `<div class="project-portfolio-cards" aria-label="Projetos do portfólio">${shown.map(p=>`<button type="button" class="life-project-row" data-select-project="${esc(p.id)}" data-project-color="${Object.hasOwn(colors,p.color)?p.color:'accent'}"><span class="project-mark">${window.vectorIcon(p.icon)}</span><span class="project-card-copy"><strong>${esc(p.title)}</strong><span class="life-tag" data-project-status="${p.status}">${statuses[p.status]}</span>${data.focus.includes(p.id)?'<small class="project-focus">Em foco</small>':''}<small class="project-milestone">${p.milestone ? `Próximo marco: ${esc(p.milestone)}` : 'Sem próximo marco'}</small></span></button>`).join('')}<button type="button" class="life-project-row project-create" data-project-action="new">${window.vectorIcon('plus')}<strong>Novo projeto</strong><small>Comece algo novo</small></button></div>`}`
       : `<div class="life-grid"><section class="life-card"><h3>Capturar uma ideia</h3><form id="idea-capture" class="life-form-stack"><textarea aria-label="Ideia" name="body" required maxlength="2500" rows="4" placeholder="O que passou pela sua cabeça?"></textarea><div class="life-section-heading"><small>Sem prazo ou tarefa automática</small><button class="life-primary">Guardar ideia</button></div></form></section>
       <section class="life-stack"><div class="life-section-heading"><h3>${archived?'Ideias arquivadas':'Ideias guardadas'}</h3><button data-project-action="toggle-ideas">${archived?'Ver guardadas':'Arquivadas'}</button></div>
       ${ideas.map(i=>`<article class="life-card life-idea-card" data-idea="${esc(i.id)}"><h3>${esc(ideaTitle(i))}</h3><p>${paragraph(i.body)}</p>${i.tags ? `<p class="life-project-meta">${esc(i.tags)}</p>` : ''}
@@ -219,7 +224,8 @@
     const button = event.target.closest('button');
     if (!button) return;
     const action = button.dataset.projectAction;
-    if (button.dataset.selectProject) { selectedId = button.dataset.selectProject; render(); root.querySelector(`[data-select-project="${CSS.escape(selectedId)}"]`)?.focus(); return; }
+    if (action === 'back') { const id = selectedId; selectedId = ''; render(); root.querySelector(`[data-select-project="${CSS.escape(id)}"]`)?.focus(); return; }
+    if (button.dataset.selectProject) { selectedId = button.dataset.selectProject; render(); root.querySelector('#project-sheet')?.focus(); return; }
     if (action === 'portfolio' || action === 'ideas') { view = action; render(); root.querySelector(`[data-project-action="${action}"]`)?.focus(); return; }
     if (action?.startsWith('filter-')) { filter = action.slice(7); render(); root.querySelector(`[data-project-action="${action}"]`)?.focus(); return; }
     if (action === 'toggle-ideas') { archived = !archived; render(); root.querySelector('[data-project-action="toggle-ideas"]')?.focus(); return; }
@@ -260,7 +266,9 @@
 
   function renderIfVisible() { if (!root.hidden) render(); }
   function safeData() { try { return read(); } catch { return { projects: [], focus: [] }; } }
-  window.lifeProjects = { key, validate, merge, render, renderIfVisible, open, editIdea, setNextTask, nextTask,
+  window.lifeProjects = { key, validate, merge, render, renderIfVisible, open, editIdea, setNextTask, nextTask, create: () => editProject(),
+    ideas: () => safeData().ideas || [],
+    openIdea(id) { const idea = safeData().ideas?.find(entry=>entry.id===id); if (!idea) return; archived = idea.archived; open('', 'ideas'); root.querySelector(`[data-idea="${CSS.escape(id)}"] [data-idea-action="edit"]`)?.focus(); },
     list: () => safeData().projects,
     focus: () => { const data = safeData(); return data.focus.map(id=>data.projects.find(p=>p.id===id)).filter(Boolean); } };
 })();

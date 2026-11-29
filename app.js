@@ -344,6 +344,7 @@
               <button class="events-day-add" type="button" data-open-events-day aria-haspopup="dialog" aria-label="Ver detalhes de ${dateLabel}, ${itemCount}${isSelected ? ', dia selecionado' : ''}" data-date-label="${dateLabel}, ${itemCount}" ${isToday ? 'aria-current="date"' : ''}>
                 <span class="events-day-weekday">${weekday}</span>
                 <span class="events-day-number">${day}</span>
+                ${dayEvents.length ? `<span class="events-day-count" aria-hidden="true">${dayEvents.length}</span>` : ''}
               </button>
               <div class="events-day-items">${eventCards}${!timeline && remaining > 0
                 ? `<button class="events-day-more" type="button" data-open-events-day aria-haspopup="dialog" aria-label="Ver mais ${remaining} ${remaining === 1 ? 'item' : 'itens'} de ${dateLabel}">+${remaining}<span> mais</span></button>` : ''}</div>
@@ -427,6 +428,12 @@
     }
 
     function getVisibleDateRange() {
+      if (calendarRange === 'day' || calendarRange === 'week') {
+        const date = fromDateKey(selectedDateKey);
+        if (calendarRange === 'day') return [date, date];
+        const monday = addDays(date, -((date.getDay() + 6) % 7));
+        return [monday, addDays(monday, 6)];
+      }
       if (calendarRange === "year") {
         return [
           new Date(selectedYear, 0, 1, 12),
@@ -672,6 +679,11 @@
     function renderCalendar(positionAgenda = false) {
       hideDayPreview();
       const agenda = calendarMode === 'agenda';
+      document.getElementById('calendar-agenda').classList.toggle('agenda-month-layout', calendarRange === 'month');
+      const shortRange = ['week', 'day'].includes(calendarRange);
+      document.getElementById('short-calendar-controls').hidden = !agenda || !shortRange;
+      document.getElementById('events-calendar-scroll').hidden = shortRange;
+      document.querySelectorAll('[data-calendar-range="week"], [data-calendar-range="day"]').forEach(button => { button.hidden = !agenda; });
       document.getElementById('calendar-agenda').hidden = !agenda;
       document.getElementById('macro-view').hidden = agenda;
       document.getElementById('add-calendar-event').hidden = !agenda;
@@ -690,11 +702,32 @@
       document.getElementById('year-label').textContent = String(selectedYear);
       const [rangeStart, rangeEnd] = getVisibleDateRange();
       if (agenda) {
-        renderEventsCalendar(rangeStart, rangeEnd);
+        if (!shortRange) renderEventsCalendar(rangeStart, rangeEnd);
+        renderAgendaList(rangeStart, rangeEnd, shortRange);
         if (positionAgenda) positionEventsCalendarAtSelectedMonth();
       } else {
         renderProductivity(rangeStart, rangeEnd);
       }
+    }
+
+    function renderAgendaList(start, end, shortRange) {
+      const select = document.getElementById('agenda-list-filter');
+      const mode = shortRange ? 'range' : select.value;
+      select.parentElement.hidden = shortRange;
+      const first = toDateKey(start), last = toDateKey(end), current = toDateKey(today);
+      const groups = new Map();
+      if (mode==='selected') groups.set(selectedDateKey, []);
+      if (shortRange) for (let date = start; date <= end; date = addDays(date, 1)) groups.set(toDateKey(date), []);
+      for (const item of calendarEvents) {
+        if (item.archived) continue;
+        const date = item.date || '';
+        if (mode === 'selected' ? date !== selectedDateKey : mode === 'range' ? date < first || date > last : mode === 'upcoming' ? date < current || (item.kind === 'task' && item.done) : !!date) continue;
+        if (!groups.has(date)) groups.set(date, []);
+        groups.get(date).push(item);
+      }
+      document.getElementById('agenda-list-items').innerHTML = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([date, items]) =>
+        `<section class="agenda-list-day"><h3>${date ? escapeHtml(fromDateKey(date).toLocaleDateString('pt-BR', {weekday:'long', day:'numeric', month:'long', year:'numeric'})) : 'Sem data'}</h3>${shortRange ? `<button type="button" class="calendar-control-button" data-agenda-add="${date}">+ Novo item</button>` : ''}<div class="events-day-items">${items.length ? sortCalendarDayItems(items).map(renderEventCard).join('') : '<p class="life-empty">Sem itens neste dia.</p>'}</div></section>`
+      ).join('') || '<p class="life-empty">Nenhum item nesta lista.</p>';
     }
 
     function renderProductivity(rangeStart, rangeEnd) {
@@ -852,6 +885,7 @@
       button.addEventListener('click', () => {
         if (calendarMode === button.dataset.calendarMode) return;
         calendarMode = button.dataset.calendarMode;
+        if (calendarMode !== 'agenda' && ['week','day'].includes(calendarRange)) calendarRange = 'month';
         renderCalendar(true);
       });
     });
@@ -874,6 +908,18 @@
       selectCalendarDay(toDateKey(date));
       renderCalendar(true);
     }
+
+    document.getElementById('agenda-list-filter').addEventListener('change', () => renderCalendar());
+    document.getElementById('short-previous').onclick = () => navigateCalendarRange(addDays(fromDateKey(selectedDateKey), calendarRange === 'week' ? -7 : -1));
+    document.getElementById('short-next').onclick = () => navigateCalendarRange(addDays(fromDateKey(selectedDateKey), calendarRange === 'week' ? 7 : 1));
+    document.getElementById('short-today').onclick = () => navigateCalendarRange(today);
+    document.getElementById('agenda-list-items').addEventListener('click', event => {
+      const add = event.target.closest('[data-agenda-add]');
+      if (add) { openEventDialog(add.dataset.agendaAdd); return; }
+      const card = event.target.closest('[data-event-id]');
+      const item = card && calendarEvents.find(entry => entry.id === card.dataset.eventId);
+      if (item) openPlanningItemDialog(item.date, item.kind, item);
+    });
 
     document.getElementById('previous-month').addEventListener('click', () => navigateCalendarRange(new Date(selectedYear, selectedMonth.getMonth() - 1, 1, 12)));
     document.getElementById('next-month').addEventListener('click', () => navigateCalendarRange(new Date(selectedYear, selectedMonth.getMonth() + 1, 1, 12)));
@@ -906,6 +952,8 @@
       dayCell.classList.add('is-selected');
       const selectedButton = dayCell.querySelector('.events-day-add');
       selectedButton.setAttribute('aria-label', `Ver detalhes de ${selectedButton.dataset.dateLabel}, dia selecionado`);
+      const [start,end]=getVisibleDateRange();
+      renderAgendaList(start,end,false);
       if (eventButton) {
         const calendarEvent = calendarEvents.find(item => item.id === eventButton.dataset.eventId);
         if (calendarEvent) {
@@ -914,6 +962,11 @@
         return;
       }
 
+      if (dayButton.classList.contains('events-day-add') && calendarRange==='month') {
+        document.getElementById('agenda-list-filter').value='selected';
+        renderAgendaList(start,end,false);
+        return;
+      }
       openEventsDayDetails(selectedDateKey);
     });
 
@@ -1096,7 +1149,7 @@
       const selectedDate = fromDateKey(dateKey);
       const selectedDayIndex = selectedDate.getDay();
       selectedWeekday = selectedDayIndex;
-      document.querySelector('.nav-tab-item[data-view="weekly"]').click();
+      openView('weekly');
       renderWeeklyGrid();
 
       requestAnimationFrame(() => {
@@ -1104,7 +1157,7 @@
         if (!dayCard) {
           return;
         }
-        dayCard.scrollIntoView({ behavior: "smooth", block: "center" });
+        dayCard.scrollIntoView({ block: "center" });
         dayCard.focus({ preventScroll: true });
         dayCard.classList.add('is-focused');
         window.setTimeout(() => dayCard.classList.remove('is-focused'), 1600);
@@ -1115,7 +1168,7 @@
       calendarMode = mode;
       calendarRange = 'month';
       selectCalendarDay(dateKey);
-      document.querySelector('.nav-tab-item[data-view="events"]').click();
+      openView('events');
     }
 
     function navigateToCalendarDate(dateKey, itemId) {
@@ -1123,8 +1176,9 @@
       const dayCell = document.querySelector(`[data-event-date="${CSS.escape(dateKey)}"]`);
       const eventButton = itemId && dayCell?.querySelector(`[data-event-id="${CSS.escape(itemId)}"]`);
       const dateButton = dayCell?.querySelector('.events-day-add');
-      (eventButton || dateButton)?.focus();
-      if (itemId && !eventButton && dateButton) openEventsDayDetails(dateKey, itemId);
+      const visibleItem = eventButton?.getClientRects().length ? eventButton : null;
+      (visibleItem || dateButton)?.focus();
+      if (itemId && !visibleItem && dateButton) openEventsDayDetails(dateKey, itemId);
     }
 
     function navigateToTrackingDate(dateKey) {
@@ -1138,31 +1192,52 @@
       }
     });
 
-    document.querySelectorAll('.nav-tab-item[data-view]').forEach(button => {
-      button.addEventListener('click', () => {
-        const view = button.dataset.view;
-        document.getElementById('today-view').hidden = view !== "today";
-        document.getElementById('weekly-view').hidden = view !== "weekly";
-        document.getElementById('events-view').hidden = view !== "events";
-        document.getElementById('projects-view').hidden = view !== 'projects';
-        document.getElementById('page-title').textContent = {
-          today: "Hoje",
-          weekly: "Planejamento de estudos",
-          events: "Calendário",
-          projects: 'Projetos'
-        }[view];
+    const viewTitles = { today: 'Hoje', weekly: 'Planejamento de estudos', events: 'Calendário', projects: 'Projetos', tasks: 'Tarefas', trajectory: 'Trajetória' };
+    const navButtons = document.querySelectorAll('.nav-tab-item[data-view]');
+    const more = document.getElementById('nav-more');
+    const secondaryNav = document.getElementById('nav-secondary');
+    function setMore(open) { more.setAttribute('aria-expanded', String(open)); }
+    function moreOpen() { return more.getAttribute('aria-expanded') === 'true'; }
 
-        document.querySelectorAll('.nav-tab-item[data-view]').forEach(viewButton => {
-          const isActive = viewButton === button;
-          viewButton.classList.toggle('active', isActive);
-          viewButton.setAttribute('aria-pressed', String(isActive));
-        });
-
-        if (view === 'events') renderCalendar(true);
-        else hideDayPreview();
-        if (view === 'projects') window.lifeProjects?.render();
+    function openView(view) {
+      if (!Object.hasOwn(viewTitles, view)) return;
+      setMore(false);
+      for (const name of Object.keys(viewTitles)) document.getElementById(`${name}-view`).hidden = name !== view;
+      document.getElementById('page-title').textContent = viewTitles[view];
+      navButtons.forEach(button => {
+        const active = button.dataset.view === view;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+        if (active) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
       });
+      more.classList.toggle('active', view === 'weekly' || view === 'trajectory');
+      if (view === 'events') renderCalendar(true);
+      else hideDayPreview();
+      if (view === 'projects') window.lifeProjects?.render();
+      if (view === 'tasks') window.renderTaskList?.();
+      if (view === 'trajectory') window.vectorWorkspace?.renderTrajectory();
+    }
+
+    navButtons.forEach(button => button.addEventListener('click', () => {
+      openView(button.dataset.view);
+      const heading = document.querySelector(`#${button.dataset.view}-view .life-hero :is(h1, h2)`) || document.getElementById('page-title');
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }));
+    more.addEventListener('click', () => setMore(!moreOpen()));
+    document.addEventListener('click', event => {
+      if (moreOpen() && !more.contains(event.target) && !secondaryNav.contains(event.target)) setMore(false);
     });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && moreOpen()) {
+        setMore(false);
+        more.focus();
+      }
+    });
+    document.getElementById('open-appearance').addEventListener('click', () => setMore(false));
+    matchMedia('(max-width: 760px)').addEventListener('change', () => setMore(false));
 
     // Funções de Alteração de Dados
     function updateSubjectTitle(dayIdx, subjIdx, val) {
@@ -1210,10 +1285,14 @@
     renderCalendar();
 
 window.plannerBridge = {
+  openView,
   getItems: () => calendarEvents,
   getStudies,
   trackStudy,
   getDayStatus: dateKey => productivityHistory[dateKey] || '',
+  getRecordedDays: () => Object.keys(productivityHistory),
+  getConsistency: () => getProductivityStats().currentStreak,
+  getRecordedStudyProgress: () => JSON.parse(localStorage.getItem(studyProgressKey)) || {},
   setDayStatus(dateKey, status) {
     if (dateKey !== toDateKey(new Date()) || !VALID_STATUSES.includes(status)) return;
     const next = {...productivityHistory};

@@ -41,18 +41,19 @@ try {
         } until ($ready)
     }
 
-    Write-Host 'Iniciando o calendario. A primeira execucao pode baixar a imagem do Python.'
+    Write-Host 'Iniciando o VectorOS. A primeira execucao pode baixar a imagem do Python.'
     $composeFiles = @()
     if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'lan-local\ativado') -PathType Leaf) {
         $composeFiles = @('--env-file', 'lan-local/rede.env', '-f', 'compose.yaml', '-f', 'compose.lan.yaml')
     }
     & $docker.Source compose @composeFiles up --detach --build --wait --wait-timeout 45
-    if ($LASTEXITCODE -ne 0) { throw 'O Compose nao conseguiu iniciar o calendario. Confira a mensagem acima e se a porta 8765 esta livre.' }
+    if ($LASTEXITCODE -ne 0) { throw 'O Compose nao conseguiu iniciar o VectorOS. Confira a mensagem acima e se a porta 8765 esta livre.' }
 
     $url = 'http://127.0.0.1:8765'
     $health = Invoke-WebRequest -Uri "$url/healthz" -TimeoutSec 5 -UseBasicParsing
-    if ($health.Content -ne 'calendario-ok') { throw 'O calendario nao respondeu corretamente na porta 8765.' }
-    Start-Process $url
+    if ($health.Content -ne 'calendario-ok') { throw 'O VectorOS nao respondeu corretamente na porta 8765.' }
+    $launchStamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    Start-Process "$url/?abertura=$launchStamp"
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1

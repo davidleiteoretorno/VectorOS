@@ -1,4 +1,4 @@
-"""Store and recover local Calendar 2.0 migration snapshots."""
+"""Store and recover local VectorOS snapshots."""
 import argparse
 from contextlib import closing
 from datetime import date, datetime, timezone

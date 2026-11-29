@@ -13,13 +13,18 @@
 !/.dockerignore
 !/Dockerfile
 !/compose.yaml
-!/Iniciar Calendario.bat
-!/iniciar-calendario.ps1
-!/calendar_db.py
+!/Iniciar VectorOS.bat
+!/iniciar-vectoros.ps1
+!/vectoros_db.py
 !/manifest.webmanifest
 !/sw.js
-!/calendar-icon.png
-!/calendar-icon-large.png
+!/vectoros-icon.png
+!/vectoros-icon-large.png
 !/offline-queue.js
+!/appearance.js
+!/workspace.js
+!/geist.woff2
+!/geist-mono.woff2
+!/geist-OFL.txt
 !/compose.lan.yaml
 !/configurar-rede.ps1

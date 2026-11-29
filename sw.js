@@ -1,6 +1,6 @@
-const CACHE = 'calendario-produtividade-v15-vectoros';
-const files = ['./', './index.html', './styles.css?v=15', './app.js?v=15', './today.js?v=15', './projects.js?v=15', './offline-queue.js?v=11',
-  './manifest.webmanifest', './calendar-icon.png', './calendar-icon-large.png'];
+const CACHE = 'calendario-produtividade-v27';
+const files = ['./', './index.html', './styles.css?v=25', './appearance.js?v=3', './app.js?v=21', './today.js?v=23', './projects.js?v=21', './offline-queue.js?v=12', './workspace.js?v=2',
+  './manifest.webmanifest', './vectoros-icon.png', './vectoros-icon-large.png', './geist.woff2', './geist-mono.woff2'];
 const allowed = new Set(files.map(path => new URL(path, self.registration.scope).href));
 
 self.addEventListener('install', event => {

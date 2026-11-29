@@ -13,8 +13,11 @@
   let blocked;
   let restored = false;
 
-  function report(value) {
+  let syncState = 'pending';
+  function report(value, state = 'pending') {
     status = value;
+    syncState = state;
+    window.dispatchEvent(new Event('vector-sync-status'));
     const output = document.getElementById('item-queue-status');
     if (output) output.textContent = value;
     const options = document.getElementById('item-queue-conflict');
@@ -263,7 +266,7 @@
         if (!entry && staged.length) break;
         if (!entry) {
           await pull();
-          report('Registro local atualizado.');
+          report('Registro local atualizado.', 'synced');
           break;
         }
         if (entry.conflict) { blocked = entry; report('Conflito detectado. A alteração continua guardada neste navegador.'); break; }
@@ -312,7 +315,7 @@
   }
 
   window.calendarItemQueue = {
-    available, selective, enabled, capture, getStatus: () => status, hasConflict: () => !!blocked, resolveConflict,
+    available, selective, enabled, capture, getStatus: () => status, getSyncState: () => syncState, hasConflict: () => !!blocked, resolveConflict,
     async getCompleteHistory() {
       const items = new Map();
       let cursor = 0;
@@ -342,6 +345,7 @@
     setEnabled(value) {
       if (value) {
         localStorage.setItem(preference, '1');
+        report('Verificando o calendário local.');
         void flush();
       } else {
         localStorage.removeItem(preference);

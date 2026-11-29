@@ -13,17 +13,18 @@ from threading import Thread
 from time import sleep
 from urllib.parse import parse_qs, unquote, urlsplit
 
-import calendar_db
+import vectoros_db
 
 ROOT = Path(__file__).resolve().parent
-ALLOWED = {'index.html', 'styles.css', 'app.js', 'today.js', 'projects.js', 'offline-queue.js', 'manifest.webmanifest', 'sw.js', 'calendar-icon.png', 'calendar-icon-large.png'}
+ALLOWED = {'index.html', 'styles.css', 'appearance.js', 'app.js', 'today.js', 'projects.js', 'offline-queue.js', 'manifest.webmanifest', 'sw.js', 'vectoros-icon.png', 'vectoros-icon-large.png'}
 LOCAL_PORT = int(os.environ.get('CALENDAR_LOCAL_PORT', '8765'))
+ALLOWED.update({'geist.woff2', 'geist-mono.woff2', 'geist-OFL.txt', 'workspace.js'})
 LOCAL_HOSTS = {f'127.0.0.1:{LOCAL_PORT}', f'localhost:{LOCAL_PORT}'}
 
 
 def backup_periodically():
     while True:
-        subprocess.run([sys.executable, str(ROOT / 'calendar_db.py'), 'backup'], check=False)
+        subprocess.run([sys.executable, str(ROOT / 'vectoros_db.py'), 'backup'], check=False)
         sleep(24 * 60 * 60)
 
 class Handler(SimpleHTTPRequestHandler):
@@ -70,7 +71,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             try:
                 raw = self.read_json_body(32 * 1024)
-                status, result = calendar_db.record_item_change(json.loads(raw))
+                status, result = vectoros_db.record_item_change(json.loads(raw))
                 self.snapshot_reply(status, json.dumps(result).encode('utf-8'))
             except (ValueError, TimeoutError):
                 self.snapshot_reply(400)
@@ -81,10 +82,10 @@ class Handler(SimpleHTTPRequestHandler):
             self.snapshot_reply(404)
             return
         try:
-            body = calendar_db.load_snapshot(self.read_json_body(calendar_db.LIMIT))
+            body = vectoros_db.load_snapshot(self.read_json_body(vectoros_db.LIMIT))
             if not json.loads(body)['storage']:
                 raise ValueError('Empty snapshot')
-            calendar_db.save_live_snapshot(body)
+            vectoros_db.save_live_snapshot(body)
         except (ValueError, TimeoutError):
             self.snapshot_reply(400)
         except (sqlite3.Error, OSError):
@@ -112,7 +113,7 @@ class Handler(SimpleHTTPRequestHandler):
                 params = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
                 if params and set(params) != {'after'}:
                     raise ValueError('Invalid query')
-                result = calendar_db.read_item_changes(int(params.get('after', ['0'])[0]))
+                result = vectoros_db.read_item_changes(int(params.get('after', ['0'])[0]))
                 self.snapshot_reply(200, json.dumps(result).encode('utf-8'))
             except ValueError:
                 self.snapshot_reply(400)
@@ -124,7 +125,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.snapshot_reply(404)
                 return
             try:
-                body = calendar_db.read_live_snapshot()
+                body = vectoros_db.read_live_snapshot()
             except (sqlite3.Error, OSError):
                 self.snapshot_reply(503)
             else:

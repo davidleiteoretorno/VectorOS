@@ -4,7 +4,9 @@ from pathlib import Path
 import shutil
 
 ROOT = Path(__file__).resolve().parent
-FILES = ('index.html', 'styles.css', 'app.js', 'today.js', 'projects.js', 'offline-queue.js', 'manifest.webmanifest', 'sw.js', 'calendar-icon.png', 'calendar-icon-large.png')
+FILES = ('index.html', 'styles.css', 'appearance.js', 'app.js', 'today.js', 'projects.js', 'offline-queue.js', 'manifest.webmanifest', 'sw.js', 'vectoros-icon.png', 'vectoros-icon-large.png')
+
+FILES += ('geist.woff2', 'geist-mono.woff2', 'geist-OFL.txt', 'workspace.js')
 
 def main():
     parser = argparse.ArgumentParser()

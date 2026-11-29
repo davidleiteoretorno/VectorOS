@@ -4,9 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VectorOS</title>
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=25">
   <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" content="#141820">
+  <meta name="theme-color" content="#0C0C0D">
+  <script src="appearance.js?v=3"></script>
 </head>
 <body>
 
@@ -14,12 +15,23 @@
 
     <!-- BARRA SUPERIOR -->
     <header class="top-navbar">
-      <p class="workspace-name">VectorOS</p>
+      <p class="workspace-name">
+        <svg viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true">
+          <path d="m4 10 8 14L26 6m-8 1 8-1-1 8" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>VectorOS</span>
+      </p>
       <nav class="nav-tabs" aria-label="Navegação principal">
-        <button class="nav-tab-item active" type="button" data-view="today" aria-pressed="true">Hoje</button>
-        <button class="nav-tab-item" type="button" data-view="events" aria-pressed="false">Calendário</button>
-        <button class="nav-tab-item" type="button" data-view="weekly" aria-pressed="false">Planejamento de estudos</button>
-        <button class="nav-tab-item" type="button" data-view="projects" aria-pressed="false">Projetos</button>
+        <button class="nav-tab-item active" type="button" data-view="today" aria-pressed="true" aria-current="page" aria-controls="today-view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/></svg>Hoje</button>
+        <button class="nav-tab-item" type="button" data-view="tasks" aria-pressed="false" aria-controls="tasks-view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M3 6l1 1 2-2m-3 7 1 1 2-2m-3 7 1 1 2-2"/></svg>Tarefas</button>
+        <button class="nav-tab-item" type="button" data-view="events" aria-pressed="false" aria-controls="events-view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg><span class="nav-desktop-label">Calendário</span><span class="nav-mobile-label">Agenda</span></button>
+        <button class="nav-tab-item" type="button" data-view="projects" aria-pressed="false" aria-controls="projects-view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Projetos</button>
+        <button id="nav-more" class="nav-tab-item nav-more" type="button" aria-expanded="false" aria-controls="nav-secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>Mais</button>
+        <div id="nav-secondary" class="nav-secondary">
+          <button class="nav-tab-item" type="button" data-view="trajectory" aria-pressed="false" aria-controls="trajectory-view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 16v-3m4 3V9m4 7V6m4 10V4"/></svg>Trajetória</button>
+          <button class="nav-tab-item" type="button" data-view="weekly" aria-pressed="false" aria-controls="weekly-view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v15m0-15C9 4 6 4 3 5v14c3-1 6-1 9 2 3-3 6-3 9-2V5c-3-1-6-1-9 1z"/></svg>Estudos</button>
+          <button id="open-appearance" class="appearance-trigger" type="button" aria-haspopup="dialog">Aparência</button>
+        </div>
       </nav>
 
       <div class="header-badges" hidden>
@@ -31,9 +43,13 @@
 
     <!-- TÍTULO DA PÁGINA -->
     <h1 class="page-title" id="page-title">Hoje</h1>
+    <div class="workspace-tools life-actions"><button type="button" id="workspace-search" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">Buscar <kbd>Ctrl+K</kbd></button><button type="button" id="workspace-history" aria-haspopup="dialog">Trajetória</button><button type="button" id="workspace-sync" title="Sincronização de tarefas, eventos e compromissos">Dados locais</button><span id="workspace-sync-status" class="workspace-sr-only" role="status"></span></div>
+    <dialog id="workspace-dialog" class="event-dialog" aria-labelledby="workspace-title"><div class="event-dialog-header"><h2 id="workspace-title"></h2><form method="dialog"><button class="event-dialog-close" aria-label="Fechar">×</button></form></div><div id="workspace-content"></div></dialog>
 
     <section id="today-view" class="today-panel" aria-label="Hoje"></section>
+    <section id="tasks-view" class="today-panel" aria-label="Tarefas" hidden></section>
     <section id="projects-view" class="today-panel projects-panel" aria-label="Projetos" hidden></section>
+    <section id="trajectory-view" class="today-panel" aria-label="Trajetória" hidden><header class="life-hero"><div><h1 tabindex="-1">Trajetória</h1><p>Veja o que seus registros mostram ao longo do tempo.</p></div><label>Período <select id="trajectory-range"><option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select></label></header><div id="trajectory-content"></div></section>
     <section class="view-panel" id="weekly-view" aria-label="Planejamento de estudos" hidden>
       <p class="weekly-template-intro">Este cronograma se repete toda semana. Edite matérias e subtópicos aqui e marque o que estudou na tela Hoje.</p>
       <nav id="weekly-day-links" class="weekly-day-links" aria-label="Ir para um dia da semana"></nav>
@@ -51,6 +67,8 @@
             <button class="view-mode-button active" type="button" data-calendar-range="month" aria-pressed="true">Mês</button>
             <button class="view-mode-button" type="button" data-calendar-range="year" aria-pressed="false">Ano</button>
             <button class="view-mode-button" type="button" data-calendar-range="period" aria-pressed="false">Período</button>
+            <button class="view-mode-button" type="button" data-calendar-range="week" aria-pressed="false">Semana</button>
+            <button class="view-mode-button" type="button" data-calendar-range="day" aria-pressed="false">Dia</button>
           </div>
         </div>
         <div class="macro-toolbar">
@@ -73,6 +91,7 @@
             <span class="period-error" id="period-error" role="alert"></span>
           </div>
           <button class="view-action-button" id="add-calendar-event" type="button">+ Novo evento</button>
+          <div id="short-calendar-controls" class="calendar-controls" hidden><button class="calendar-control-button" type="button" id="short-previous" aria-label="Intervalo anterior">‹</button><button class="calendar-control-button" type="button" id="short-today">Hoje</button><button class="calendar-control-button" type="button" id="short-next" aria-label="Próximo intervalo">›</button></div>
         </div>
       </div>
 
@@ -86,6 +105,7 @@
         <div class="events-calendar-scroll" id="events-calendar-scroll" tabindex="0" aria-label="Datas e eventos">
           <div class="events-calendar" id="events-calendar"></div>
         </div>
+        <section id="agenda-lists" class="life-card" aria-label="Lista da agenda"><div class="life-section-heading"><h2>Agenda</h2><label>Mostrar <select id="agenda-list-filter"><option value="selected">Dia selecionado</option><option value="range">No intervalo</option><option value="upcoming">Próximos</option><option value="undated">Sem data</option></select></label></div><div id="agenda-list-items"></div></section>
       </div>
 
       <div class="macro-section" id="macro-view" hidden>
@@ -170,9 +190,55 @@
 
   </div>
 
-  <script src="offline-queue.js?v=11"></script>
-  <script src="app.js?v=15"></script>
-  <script src="projects.js?v=15"></script>
-  <script src="today.js?v=15"></script>
+  <dialog class="appearance-dialog" id="appearance-dialog" aria-labelledby="appearance-title">
+    <form>
+      <h2 id="appearance-title">Aparência</h2>
+      <p>Veja as mudanças na hora. Ao salvar, a escolha vale para este navegador.</p>
+      <div class="appearance-fields">
+        <label>Tema
+          <select name="theme" autofocus>
+            <option value="carbon">Carbon</option>
+            <option value="horizon">Horizon</option>
+            <option value="paper">Paper</option>
+          </select>
+        </label>
+        <label>Cor de destaque
+          <select name="accent">
+            <option value="lime">Verde-lima</option>
+            <option value="green">Verde</option>
+            <option value="turquoise">Turquesa</option>
+            <option value="blue">Azul</option>
+            <option value="purple">Roxo</option>
+            <option value="pink">Rosa</option>
+            <option value="orange">Laranja</option>
+            <option value="neutral">Neutro</option>
+          </select>
+        </label>
+        <label>Movimento
+          <select name="motion">
+            <option value="system">Seguir o sistema</option>
+            <option value="reduce">Reduzir movimento</option>
+          </select>
+        </label>
+      </div>
+      <div class="appearance-preview" aria-label="Amostra do tema">
+        <strong>Prévia</strong>
+        <span class="appearance-chip">Selecionado</span>
+        <span class="appearance-success">✓ Concluído</span>
+      </div>
+      <p class="appearance-status" id="appearance-status" role="alert"></p>
+      <div class="appearance-actions">
+        <button type="button" id="appearance-reset">Restaurar padrão</button>
+        <button type="button" id="appearance-cancel">Cancelar</button>
+        <button type="submit" class="appearance-primary">Salvar aparência</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="offline-queue.js?v=12"></script>
+  <script src="app.js?v=21"></script>
+  <script src="projects.js?v=21"></script>
+  <script src="today.js?v=23"></script>
+  <script src="workspace.js?v=2"></script>
 </body>
 </html>
