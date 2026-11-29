@@ -1,4 +1,4 @@
-const CACHE = 'calendario-produtividade-v15';
+const CACHE = 'calendario-produtividade-v15-vectoros';
 const files = ['./', './index.html', './styles.css?v=15', './app.js?v=15', './today.js?v=15', './projects.js?v=15', './offline-queue.js?v=11',
   './manifest.webmanifest', './calendar-icon.png', './calendar-icon-large.png'];
 const allowed = new Set(files.map(path => new URL(path, self.registration.scope).href));

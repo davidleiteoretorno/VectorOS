@@ -1,4 +1,4 @@
-# Produtividade — uso local
+# VectorOS — uso local
 
 Execute `python serve-local.py` nesta pasta e abra http://127.0.0.1:8765. O servidor escuta somente no próprio computador e entrega apenas os quatro arquivos da interface. Use sempre a mesma porta e navegador: o armazenamento muda conforme o endereço, porta e navegador. Os dados ficam no navegador, sem criptografia ou sincronização. Exporte um backup regularmente e transfira-o manualmente para outros dispositivos.
 
